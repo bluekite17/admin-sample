@@ -1,0 +1,5 @@
+# 저장소에는 LF로 통일한다. 체크아웃 시에도 기본은 LF이다.
+* text=auto eol=lf
+
+# Windows 배치 파일은 CRLF를 유지한다.
+*.cmd text eol=crlf
