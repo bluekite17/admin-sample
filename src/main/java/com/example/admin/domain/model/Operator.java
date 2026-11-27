@@ -7,7 +7,6 @@ public record Operator(
         long id,
         String loginId,
         String passwordHash,
-        boolean active,
         OperatorLevel level)
 {
     // compact 생성자: 필드 대입 전에 실행되며, 검증에 실패하면 객체가 만들어지지 않는다.
@@ -23,6 +22,6 @@ public record Operator(
     @Override
     public String toString()
     {
-        return "Operator[id=" + id + ", loginId=" + loginId + ", active=" + active + ", level=" + level + "]";
+        return "Operator[id=" + id + ", loginId=" + loginId + ", level=" + level + "]";
     }
 }
