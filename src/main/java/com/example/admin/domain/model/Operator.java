@@ -12,10 +12,10 @@ public record Operator(
     // compact 생성자: 필드 대입 전에 실행되며, 검증에 실패하면 객체가 만들어지지 않는다.
     public Operator
     {
-        Checks.positive(id, "id");
-        Checks.notBlank(loginId, "loginId");
-        Checks.notBlank(passwordHash, "passwordHash");
-        Checks.notNull(level, "level");
+        Preconditions.positive(id, "id");
+        Preconditions.notBlank(loginId, "loginId");
+        Preconditions.notBlank(passwordHash, "passwordHash");
+        Preconditions.notNull(level, "level");
     }
 
     // record의 기본 toString은 모든 필드를 출력하므로, 로그에 암호 해시가 남지 않도록 재정의한다.

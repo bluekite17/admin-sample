@@ -6,9 +6,9 @@ import com.example.admin.domain.exception.ErrorCode;
 /**
  * 모델의 생성자에서 쓰는 입력 검증 도구. 위반하면 {@link ErrorCode#INVALID_INPUT} 예외를 던진다.
  */
-final class Checks
+final class Preconditions
 {
-    private Checks()
+    private Preconditions()
     {
     }
 

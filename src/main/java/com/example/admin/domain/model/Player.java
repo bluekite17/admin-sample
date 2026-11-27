@@ -20,12 +20,12 @@ public record Player(
 
     public Player
     {
-        Checks.positive(id, "id");
+        Preconditions.positive(id, "id");
         nickname = validNickname(nickname); // compact 생성자에서는 매개변수를 다시 대입해 값을 정규화할 수 있다.
-        Checks.notNull(status, "status");
-        Checks.notNegative(gems, "gems");
-        Checks.notNull(createdAt, "createdAt");
-        Checks.notNull(updatedAt, "updatedAt");
+        Preconditions.notNull(status, "status");
+        Preconditions.notNegative(gems, "gems");
+        Preconditions.notNull(createdAt, "createdAt");
+        Preconditions.notNull(updatedAt, "updatedAt");
 
         if (updatedAt.isBefore(createdAt))
         {
@@ -41,7 +41,7 @@ public record Player(
 
     private static String validNickname(String value)
     {
-        String stripped = Checks.notBlank(value, "nickname").strip();
+        String stripped = Preconditions.notBlank(value, "nickname").strip();
         // 이모지처럼 char 2개로 표현되는 문자도 한 글자로 세기 위해 코드 포인트 기준으로 센다.
         if (stripped.codePointCount(0, stripped.length()) > NICKNAME_MAX_LENGTH)
         {
