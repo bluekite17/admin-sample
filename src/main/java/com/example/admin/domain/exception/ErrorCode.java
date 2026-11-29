@@ -6,5 +6,6 @@ package com.example.admin.domain.exception;
  */
 public enum ErrorCode
 {
-    INVALID_INPUT
+    INVALID_INPUT,
+    NOT_FOUND
 }
