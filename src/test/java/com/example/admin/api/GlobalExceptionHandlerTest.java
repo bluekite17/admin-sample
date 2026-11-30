@@ -30,7 +30,9 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 오류를 일부러 일으키는 임시 컨트롤러로 오류 응답의 모양을 확인한다.
  */
-@WebMvcTest
+// 컨트롤러를 지정하지 않으면 실제 컨트롤러(PlayerController 등)까지 불러와 그 의존성이 필요해진다.
+// 이 테스트는 임시 컨트롤러만 쓰도록 좁힌다.
+@WebMvcTest(controllers = GlobalExceptionHandlerTest.FailingController.class)
 @ActiveProfiles(GlobalExceptionHandlerTest.HANDLER_TEST_PROFILE)
 @Import({GlobalExceptionHandler.class, GlobalExceptionHandlerTest.FailingController.class})
 class GlobalExceptionHandlerTest
