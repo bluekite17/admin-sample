@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -30,6 +31,8 @@ import org.springframework.test.web.servlet.MockMvc;
         "spring.jpa.hibernate.ddl-auto=create"
 })
 @AutoConfigureMockMvc
+// 플레이어 조회 동작을 보는 테스트라 로그인한 사용자로 요청한다. 인증 자체는 MeApiIntegrationTest에서 확인한다.
+@WithMockUser
 class PlayerApiIntegrationTest
 {
     private static final Instant CREATED = Instant.parse("2026-10-01T00:00:00Z");

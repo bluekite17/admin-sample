@@ -10,7 +10,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.example.admin.domain.exception.DomainException;
 import com.example.admin.domain.exception.ErrorCode;
+import com.example.admin.persistence.OperatorRepository;
 import com.example.admin.security.SecurityConfig;
+import com.example.admin.security.TokenStore;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,9 +40,18 @@ import org.springframework.web.bind.annotation.RestController;
 @WebMvcTest(controllers = GlobalExceptionHandlerTest.FailingController.class)
 @ActiveProfiles(GlobalExceptionHandlerTest.HANDLER_TEST_PROFILE)
 @Import({GlobalExceptionHandler.class, SecurityConfig.class, GlobalExceptionHandlerTest.FailingController.class})
+// 오류 응답 모양만 보는 테스트라 로그인한 사용자로 요청한다.
+@WithMockUser
 class GlobalExceptionHandlerTest
 {
     static final String HANDLER_TEST_PROFILE = "handler-test";
+
+    // SecurityConfig가 토큰 필터를 만들 때 필요한 빈들. 이 테스트에서는 쓰이지 않는다.
+    @MockitoBean
+    private TokenStore tokenStore;
+
+    @MockitoBean
+    private OperatorRepository operatorRepository;
 
     /**
      * 컴포넌트 스캔에 잡히는 컨트롤러라서, 전용 프로파일을 걸어 이 테스트에서만 켜지게 한다.

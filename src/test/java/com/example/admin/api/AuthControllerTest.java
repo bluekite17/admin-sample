@@ -9,7 +9,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.example.admin.domain.exception.DomainException;
 import com.example.admin.domain.exception.ErrorCode;
 import com.example.admin.security.IssuedToken;
+import com.example.admin.persistence.OperatorRepository;
 import com.example.admin.security.SecurityConfig;
+import com.example.admin.security.TokenStore;
 import com.example.admin.service.AuthService;
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
@@ -31,6 +33,13 @@ class AuthControllerTest
     // 서비스는 가짜로 바꿔 끼워, 여기서는 HTTP 요청과 응답 모양만 확인한다.
     @MockitoBean
     private AuthService authService;
+
+    // SecurityConfig가 토큰 필터를 만들 때 필요한 빈들. 로그인 경로는 토큰 없이 열려 있어 쓰이지 않는다.
+    @MockitoBean
+    private TokenStore tokenStore;
+
+    @MockitoBean
+    private OperatorRepository operatorRepository;
 
     @Test
     @DisplayName("로그인에 성공하면 토큰과 만료 시각을 200으로 응답한다")

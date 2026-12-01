@@ -1,5 +1,6 @@
 package com.example.admin.security;
 
+import com.example.admin.persistence.OperatorRepository;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -10,6 +11,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
  * Spring Security 설정.
@@ -17,8 +19,8 @@ import org.springframework.security.web.SecurityFilterChain;
  * <p>Spring Security 6부터는 WebSecurityConfigurerAdapter를 상속하는 대신 {@link SecurityFilterChain}을
  * 빈으로 등록하고, 설정은 람다 DSL로 쓴다. 7에서는 {@code and()}로 이어 붙이는 옛 방식이 없어졌다.
  *
- * <p>이 단계에서는 Security를 도입하고 암호 해시를 준비하는 데까지만 한다. 로그인(12-2), 인증 필터(13),
- * 권한 검사(14)를 넣기 전이라 모든 요청을 허용하고, 요청을 막는 규칙은 그 단계들에서 추가한다.
+ * <p>로그인 경로를 뺀 모든 요청은 로그인(유효한 토큰)을 요구한다. 토큰을 확인하는 필터와 401 응답을 여기서 연결한다.
+ * API 그룹별 접근 제어(403)는 이후 단계에서 더한다.
  */
 @Configuration
 @EnableConfigurationProperties(TokenProperties.class)
@@ -32,7 +34,8 @@ public class SecurityConfig
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http, TokenStore tokenStore, OperatorRepository operatorRepository) throws Exception
     {
         http
                 // CSRF는 브라우저가 쿠키를 자동으로 보내는 점을 노리는 공격이다.
@@ -42,7 +45,17 @@ public class SecurityConfig
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // 기본 로그아웃(/logout)은 세션용이라 쓰지 않는다. 토큰 폐기는 따로 만든다.
                 .logout(AbstractHttpConfigurer::disable)
-                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
+                // 인증 정보가 없거나 틀린 요청은 다른 오류 응답과 같은 모양의 401로 막는다.
+                .exceptionHandling(handling -> handling.authenticationEntryPoint(new ProblemAuthenticationEntryPoint()))
+                // 토큰 확인은 권한 검사보다 먼저 해야 하므로 Spring Security의 로그인 필터 자리 앞에 끼운다.
+                .addFilterBefore(
+                        new BearerTokenAuthenticationFilter(tokenStore, operatorRepository),
+                        UsernamePasswordAuthenticationFilter.class)
+                .authorizeHttpRequests(auth -> auth
+                        // 로그인은 토큰이 없는 상태에서 하는 것이라 열어 둔다.
+                        .requestMatchers("/api/auth/login").permitAll()
+                        // 나머지는 모두 로그인해야 한다. 그룹별 접근 제어(403)는 14단계에서 더한다.
+                        .anyRequest().authenticated());
         return http.build();
     }
 
