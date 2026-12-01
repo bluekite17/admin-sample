@@ -7,5 +7,6 @@ package com.example.admin.domain.exception;
 public enum ErrorCode
 {
     INVALID_INPUT,
-    NOT_FOUND
+    NOT_FOUND,
+    AUTHENTICATION_FAILED
 }

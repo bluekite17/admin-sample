@@ -1,5 +1,7 @@
 package com.example.admin.security;
 
+import java.time.Clock;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -19,8 +21,16 @@ import org.springframework.security.web.SecurityFilterChain;
  * 권한 검사(14)를 넣기 전이라 모든 요청을 허용하고, 요청을 막는 규칙은 그 단계들에서 추가한다.
  */
 @Configuration
+@EnableConfigurationProperties(TokenProperties.class)
 public class SecurityConfig
 {
+    /** 현재 시각을 돌려주는 시계. 토큰 만료 테스트에서 시간을 직접 움직일 수 있도록 빈으로 둔다. */
+    @Bean
+    public Clock clock()
+    {
+        return Clock.systemUTC();
+    }
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception
     {

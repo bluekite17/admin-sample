@@ -62,6 +62,12 @@ class GlobalExceptionHandlerTest
             throw new DomainException(ErrorCode.NOT_FOUND, "플레이어를 찾을 수 없습니다. id=7");
         }
 
+        @GetMapping("/unauthenticated")
+        String unauthenticated()
+        {
+            throw new DomainException(ErrorCode.AUTHENTICATION_FAILED, "Invalid login id or password");
+        }
+
         @GetMapping("/boom")
         String boom()
         {
@@ -105,6 +111,17 @@ class GlobalExceptionHandlerTest
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"))
                 .andExpect(jsonPath("$.detail").value("플레이어를 찾을 수 없습니다. id=7"));
+    }
+
+    @Test
+    @DisplayName("인증 실패는 401과 AUTHENTICATION_FAILED로 응답한다")
+    void authenticationFailed() throws Exception
+    {
+        mockMvc.perform(get("/test/unauthenticated"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_FAILED"));
     }
 
     @Test
