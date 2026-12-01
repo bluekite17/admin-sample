@@ -35,6 +35,11 @@ public class PlayerService
     @Transactional(readOnly = true)
     public Player getPlayer(long playerId)
     {
+        // ID는 1 이상으로만 만들어진다. 0이나 음수는 "없는 대상"이 아니라 잘못된 입력이다.
+        if (playerId < 1)
+        {
+            throw new DomainException(ErrorCode.INVALID_INPUT, "playerId must be 1 or greater");
+        }
         return playerRepository.findById(playerId)
                 .map(PlayerEntity::toDomain)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND, "Player not found: id=" + playerId));

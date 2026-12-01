@@ -12,6 +12,8 @@ import com.example.admin.persistence.PlayerRepository;
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -41,6 +43,16 @@ class PlayerServiceTest
         playerRepository.saveAndFlush(PlayerEntity.from(saved));
 
         assertThat(playerService.getPlayer(5)).isEqualTo(saved);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, -1})
+    @DisplayName("1보다 작은 ID는 조회하지 않고 입력 오류가 난다")
+    void nonPositiveIdIsInvalid(long playerId)
+    {
+        assertThatThrownBy(() -> playerService.getPlayer(playerId))
+                .isInstanceOfSatisfying(DomainException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT));
     }
 
     @Test

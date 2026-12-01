@@ -125,6 +125,37 @@ class PlayerSearchTest
     }
 
     @Test
+    @DisplayName("이스케이프 문자로 쓰는 ! 도 글자 그대로 찾는다")
+    void escapeCharacterIsLiteral()
+    {
+        save(7, "wow!!", ACTIVE);
+        save(8, "100!%", LOCKED);
+        playerRepository.flush();
+
+        assertThat(ids(playerService.searchPlayers("!", null, 0, 20))).containsExactly(7L, 8L);
+        assertThat(ids(playerService.searchPlayers("!%", null, 0, 20))).containsExactly(8L);
+    }
+
+    @Test
+    @DisplayName("닉네임 앞뒤 공백은 무시하고 찾는다")
+    void nicknameIsStripped()
+    {
+        assertThat(ids(playerService.searchPlayers("  fox ", null, 0, 20))).containsExactly(1L, 3L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 100})
+    @DisplayName("size는 1과 100까지 허용한다")
+    void sizeBoundariesAreAllowed(int size)
+    {
+        Page<Player> result = playerService.searchPlayers(null, null, 0, size);
+
+        assertThat(result.getSize()).isEqualTo(size);
+        assertThat(result.getTotalElements()).isEqualTo(6);
+        assertThat(result.getTotalPages()).isEqualTo(size == 1 ? 6 : 1);
+    }
+
+    @Test
     @DisplayName("결과가 없으면 오류가 아니라 빈 목록이다")
     void emptyResult()
     {
