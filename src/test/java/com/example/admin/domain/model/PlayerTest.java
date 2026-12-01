@@ -14,8 +14,8 @@ class PlayerTest
     private static final Instant CREATED = Instant.parse("2026-11-01T00:00:00Z");
     private static final Instant LATER = Instant.parse("2026-11-02T00:00:00Z");
 
-    // 이모지는 char 2개로 표현되므로 코드 포인트 기준 글자 수 검증에 쓴다.
-    private static final String EMOJI = "😀";
+    // 한자 확장 영역의 글자로 char 2개로 표현되지만 문자(\p{L})라 허용된다. 코드 포인트 기준 글자 수 검증에 쓴다.
+    private static final String SUPPLEMENTARY_LETTER = "𠀀";
 
     private static Player player(String nickname)
     {
@@ -79,12 +79,39 @@ class PlayerTest
     }
 
     @Test
-    @DisplayName("이모지는 한 글자로 센다")
-    void emojiCountsAsOneCharacter()
+    @DisplayName("char 2개로 표현되는 글자도 한 글자로 센다")
+    void supplementaryLetterCountsAsOneCharacter()
     {
-        assertThat(player(EMOJI.repeat(20)).nickname().codePointCount(0, EMOJI.repeat(20).length()))
+        assertThat(player(SUPPLEMENTARY_LETTER.repeat(20)).nickname()
+                .codePointCount(0, SUPPLEMENTARY_LETTER.repeat(20).length()))
                 .isEqualTo(20);
-        assertInvalidInput(() -> player(EMOJI.repeat(21)));
+        assertInvalidInput(() -> player(SUPPLEMENTARY_LETTER.repeat(21)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"hero", "Hero01", "hero_01", "_hero_", "별빛_사냥꾼", "플레이어123", "x"})
+    @DisplayName("문자, 숫자, 밑줄로만 이루어진 닉네임은 허용한다")
+    void allowsLettersDigitsAndUnderscore(String nickname)
+    {
+        assertThat(player(nickname).nickname()).isEqualTo(nickname);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "he ro", "hero-1", "hero.1", "hero!", "100%", "a@b", "a#b", "a$b", "a&b", "a*b",
+            "a'b", "a\"b", "<b>", "a;b", "a/b", "a\\b", "a+b", "a=b", "a,b", "a\tb", "a\nb",
+            "😀", "hero😀", "별빛★", "(hero)"})
+    @DisplayName("공백과 밑줄 이외의 특수문자, 이모지가 들어 있으면 거부한다")
+    void rejectsSpecialCharacters(String nickname)
+    {
+        assertInvalidInput(() -> player(nickname));
+    }
+
+    @Test
+    @DisplayName("withNickname도 허용하지 않는 문자를 거부한다")
+    void withNicknameRejectsSpecialCharacters()
+    {
+        assertInvalidInput(() -> player("hero").withNickname("he!ro", LATER));
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.example.admin.domain.model;
 import com.example.admin.domain.exception.DomainException;
 import com.example.admin.domain.exception.ErrorCode;
 import java.time.Instant;
+import java.util.regex.Pattern;
 
 /**
  * 운영자가 관리하는 가상의 플레이어. {@code gems}는 가상의 현금성 재화 잔액이다.
@@ -17,6 +18,10 @@ public record Player(
         Instant updatedAt)
 {
     public static final int NICKNAME_MAX_LENGTH = 20;
+
+    // 보수적으로 문자(\p{L}: 한글과 영문 등), 숫자(\p{Nd}), 밑줄(_)만 허용한다.
+    // 공백, 이모지, 그 밖의 특수문자는 모두 거부하므로 %, !, 따옴표, 꺾쇠 같은 문자가 닉네임에 들어오지 못한다.
+    private static final Pattern NICKNAME_PATTERN = Pattern.compile("[\\p{L}\\p{Nd}_]+");
 
     public Player
     {
@@ -42,11 +47,16 @@ public record Player(
     private static String validNickname(String value)
     {
         String stripped = Preconditions.notBlank(value, "nickname").strip();
-        // 이모지처럼 char 2개로 표현되는 문자도 한 글자로 세기 위해 코드 포인트 기준으로 센다.
+        // 일부 한자처럼 char 2개로 표현되는 문자도 한 글자로 세기 위해 코드 포인트 기준으로 센다.
         if (stripped.codePointCount(0, stripped.length()) > NICKNAME_MAX_LENGTH)
         {
             throw new DomainException(ErrorCode.INVALID_INPUT,
                     "nickname must be at most " + NICKNAME_MAX_LENGTH + " characters");
+        }
+        if (!NICKNAME_PATTERN.matcher(stripped).matches())
+        {
+            throw new DomainException(ErrorCode.INVALID_INPUT,
+                    "nickname may contain only letters, digits and underscore");
         }
         return stripped;
     }

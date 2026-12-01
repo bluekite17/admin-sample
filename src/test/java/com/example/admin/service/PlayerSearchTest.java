@@ -42,7 +42,7 @@ class PlayerSearchTest
     @Autowired
     private PlayerRepository playerRepository;
 
-    // id 1~6. 닉네임 일부 일치, 대소문자, 와일드카드 문자, 상태 조합을 확인하기 위한 데이터다.
+    // id 1~6. 닉네임 일부 일치, 대소문자, 밑줄(5번 axb와 6번 a_b), 상태 조합을 확인하기 위한 데이터다.
     @BeforeEach
     void saveSamples()
     {
@@ -52,7 +52,7 @@ class PlayerSearchTest
         save(2, "silentOwl", LOCKED);
         save(3, "PixelFox", ACTIVE);
         save(4, "별빛사냥꾼", ACTIVE);
-        save(5, "100%완료", LOCKED);
+        save(5, "axb", LOCKED);
         save(6, "a_b", ACTIVE);
         playerRepository.flush();
     }
@@ -114,26 +114,23 @@ class PlayerSearchTest
         assertThat(playerService.searchPlayers(blank, null, 0, 20).getTotalElements()).isEqualTo(6);
     }
 
+    // 닉네임에는 밑줄만 들어갈 수 있지만, 검색어는 아무 문자나 올 수 있어서 와일드카드로 해석되면 안 된다.
     @Test
-    @DisplayName("% 와 _ 는 와일드카드가 아니라 글자 그대로 찾는다")
-    void wildcardCharactersAreLiteral()
+    @DisplayName("검색어의 _ 는 와일드카드가 아니라 글자 그대로 찾는다")
+    void underscoreIsLiteral()
     {
-        assertThat(ids(playerService.searchPlayers("%", null, 0, 20))).containsExactly(5L);
+        // 와일드카드로 해석됐다면 "a_b"가 "axb"(5번)와도 맞고, "_"는 전체와 맞았을 것이다.
         assertThat(ids(playerService.searchPlayers("a_b", null, 0, 20))).containsExactly(6L);
-        // 와일드카드로 해석됐다면 "a_b"가 "a" 다음 아무 글자 "b"와도 맞아 더 많이 찾았을 것이다.
         assertThat(ids(playerService.searchPlayers("_", null, 0, 20))).containsExactly(6L);
     }
 
-    @Test
-    @DisplayName("이스케이프 문자로 쓰는 ! 도 글자 그대로 찾는다")
-    void escapeCharacterIsLiteral()
+    @ParameterizedTest
+    @ValueSource(strings = {"%", "!", "!%", "%%", "a%b"})
+    @DisplayName("검색어의 % 와 ! 는 와일드카드가 아니라서 아무것도 찾지 못한다")
+    void percentAndEscapeCharacterAreLiteral(String keyword)
     {
-        save(7, "wow!!", ACTIVE);
-        save(8, "100!%", LOCKED);
-        playerRepository.flush();
-
-        assertThat(ids(playerService.searchPlayers("!", null, 0, 20))).containsExactly(7L, 8L);
-        assertThat(ids(playerService.searchPlayers("!%", null, 0, 20))).containsExactly(8L);
+        // 닉네임에는 이 문자가 없으므로, 와일드카드로 해석되면 전체가 나왔을 검색어다.
+        assertThat(playerService.searchPlayers(keyword, null, 0, 20).getContent()).isEmpty();
     }
 
     @Test
