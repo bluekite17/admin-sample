@@ -14,6 +14,7 @@ import com.example.admin.domain.exception.DomainException;
 import com.example.admin.domain.exception.ErrorCode;
 import com.example.admin.domain.model.Player;
 import com.example.admin.domain.model.PlayerStatus;
+import com.example.admin.security.SecurityConfig;
 import com.example.admin.service.PlayerService;
 import java.time.Instant;
 import java.util.List;
@@ -21,12 +22,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+// @WebMvcTest는 SecurityConfig를 읽지 않아 Spring Security 기본 설정(모든 요청 인증 필요)이 적용된다.
+// 실제 앱과 같은 보안 설정으로 확인하도록 직접 가져온다.
 @WebMvcTest(PlayerController.class)
+@Import(SecurityConfig.class)
 class PlayerControllerTest
 {
     private static final Instant CREATED = Instant.parse("2026-10-01T00:00:00Z");

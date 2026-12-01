@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.example.admin.domain.exception.DomainException;
 import com.example.admin.domain.exception.ErrorCode;
+import com.example.admin.security.SecurityConfig;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,7 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 // 이 테스트는 임시 컨트롤러만 쓰도록 좁힌다.
 @WebMvcTest(controllers = GlobalExceptionHandlerTest.FailingController.class)
 @ActiveProfiles(GlobalExceptionHandlerTest.HANDLER_TEST_PROFILE)
-@Import({GlobalExceptionHandler.class, GlobalExceptionHandlerTest.FailingController.class})
+@Import({GlobalExceptionHandler.class, SecurityConfig.class, GlobalExceptionHandlerTest.FailingController.class})
 class GlobalExceptionHandlerTest
 {
     static final String HANDLER_TEST_PROFILE = "handler-test";
