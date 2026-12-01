@@ -3,8 +3,13 @@ package com.example.admin.service;
 import com.example.admin.domain.exception.DomainException;
 import com.example.admin.domain.exception.ErrorCode;
 import com.example.admin.domain.model.Player;
+import com.example.admin.domain.model.PlayerStatus;
 import com.example.admin.persistence.PlayerEntity;
 import com.example.admin.persistence.PlayerRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,6 +20,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PlayerService
 {
+    public static final int MAX_PAGE_SIZE = 100;
+
+    // PlayerRepository.search의 escape '!'와 같은 문자여야 한다.
+    private static final char LIKE_ESCAPE = '!';
+
     private final PlayerRepository playerRepository;
 
     public PlayerService(PlayerRepository playerRepository)
@@ -28,5 +38,44 @@ public class PlayerService
         return playerRepository.findById(playerId)
                 .map(PlayerEntity::toDomain)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND, "Player not found: id=" + playerId));
+    }
+
+    /**
+     * 닉네임(일부 일치, 영문 대소문자 무시)과 상태로 검색한다. 조건이 없으면 전체를 돌려준다.
+     * 페이지 사이에 순서가 흔들리지 않도록 정렬은 id 오름차순으로 고정한다.
+     *
+     * @param page 0부터 시작하는 페이지 번호
+     */
+    @Transactional(readOnly = true)
+    public Page<Player> searchPlayers(String nickname, PlayerStatus status, int page, int size)
+    {
+        if (page < 0)
+        {
+            throw new DomainException(ErrorCode.INVALID_INPUT, "page must be 0 or greater");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE)
+        {
+            throw new DomainException(ErrorCode.INVALID_INPUT,
+                    "size must be between 1 and " + MAX_PAGE_SIZE);
+        }
+
+        Pageable pageable = PageRequest.of(page, size, Sort.by("id"));
+        return playerRepository.search(toLikePattern(nickname), status, pageable)
+                .map(PlayerEntity::toDomain);
+    }
+
+    /** 비어 있으면 조건 없음(null)으로, 아니면 "포함" 검색용 LIKE 패턴으로 바꾼다. */
+    private static String toLikePattern(String nickname)
+    {
+        if (nickname == null || nickname.isBlank())
+        {
+            return null;
+        }
+        // 사용자가 입력한 %, _ 가 와일드카드로 해석되지 않도록 이스케이프 문자를 앞에 붙인다.
+        String escaped = nickname.strip()
+                .replace(String.valueOf(LIKE_ESCAPE), LIKE_ESCAPE + "" + LIKE_ESCAPE)
+                .replace("%", LIKE_ESCAPE + "%")
+                .replace("_", LIKE_ESCAPE + "_");
+        return "%" + escaped + "%";
     }
 }
