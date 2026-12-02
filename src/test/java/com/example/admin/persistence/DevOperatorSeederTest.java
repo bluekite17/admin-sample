@@ -1,6 +1,7 @@
 package com.example.admin.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.admin.domain.model.Operator;
 import com.example.admin.domain.model.OperatorLevel;
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -48,6 +50,10 @@ class DevOperatorSeederTest
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    // application-dev.properties에서 읽은 샘플 암호. 소스에 같은 값을 다시 적지 않고 설정에서 받는다.
+    @Value("${app.dev.operator-password}")
+    private String configuredPassword;
+
     // dev 프로파일로 컨텍스트가 뜨면 ApplicationRunner가 이미 한 번 실행되어 데이터가 들어 있다.
     // 테스트마다 비우고 시작한다. 이 삭제는 테스트 트랜잭션 안이라 테스트가 끝나면 되돌려진다.
     @BeforeEach
@@ -81,12 +87,51 @@ class DevOperatorSeederTest
         for (Operator operator : all())
         {
             assertThat(operator.passwordHash())
-                    .doesNotContain(DevOperatorSeeder.SAMPLE_PASSWORD)
+                    .doesNotContain(configuredPassword)
                     .startsWith("$2");
-            assertThat(passwordEncoder.matches(DevOperatorSeeder.SAMPLE_PASSWORD, operator.passwordHash()))
-                    .isTrue();
+            assertThat(passwordEncoder.matches(configuredPassword, operator.passwordHash())).isTrue();
             assertThat(passwordEncoder.matches("wrong-password", operator.passwordHash())).isFalse();
         }
+    }
+
+    @Test
+    @DisplayName("설정으로 받은 암호가 다르면 그 암호로 해시한다")
+    void usesGivenPassword()
+    {
+        new DevOperatorSeeder(operatorRepository, passwordEncoder, "another-password").seed();
+
+        for (Operator operator : all())
+        {
+            assertThat(passwordEncoder.matches("another-password", operator.passwordHash())).isTrue();
+            assertThat(passwordEncoder.matches(configuredPassword, operator.passwordHash())).isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("암호 설정이 비어 있으면 시작할 때 막는다")
+    void blankPasswordIsRejected()
+    {
+        for (String blank : new String[] {"", "   "})
+        {
+            assertThatThrownBy(() -> new DevOperatorSeeder(operatorRepository, passwordEncoder, blank))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+        assertThatThrownBy(() -> new DevOperatorSeeder(operatorRepository, passwordEncoder, null))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("암호가 72바이트를 넘으면 시작할 때 막고, 72바이트까지는 받는다")
+    void tooLongPasswordIsRejected()
+    {
+        new DevOperatorSeeder(operatorRepository, passwordEncoder, "a".repeat(72));
+
+        assertThatThrownBy(() -> new DevOperatorSeeder(operatorRepository, passwordEncoder, "a".repeat(73)))
+                .isInstanceOf(IllegalStateException.class);
+        // 한글은 글자당 3바이트라 24글자가 72바이트이고 25글자부터 넘는다.
+        new DevOperatorSeeder(operatorRepository, passwordEncoder, "가".repeat(24));
+        assertThatThrownBy(() -> new DevOperatorSeeder(operatorRepository, passwordEncoder, "가".repeat(25)))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test

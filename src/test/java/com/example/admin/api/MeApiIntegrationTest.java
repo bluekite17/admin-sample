@@ -1,5 +1,6 @@
 package com.example.admin.api;
 
+import static com.example.admin.TestCredentials.PASSWORD;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
@@ -38,7 +39,6 @@ import org.springframework.test.web.servlet.MockMvc;
 @AutoConfigureMockMvc
 class MeApiIntegrationTest
 {
-    private static final String PASSWORD = "test-password";
 
     @Autowired
     private MockMvc mockMvc;

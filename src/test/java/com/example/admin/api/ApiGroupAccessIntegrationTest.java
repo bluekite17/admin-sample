@@ -1,5 +1,6 @@
 package com.example.admin.api;
 
+import static com.example.admin.TestCredentials.PASSWORD;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -41,7 +42,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @AutoConfigureMockMvc
 class ApiGroupAccessIntegrationTest
 {
-    private static final String PASSWORD = "test-password";
 
     @Autowired
     private MockMvc mockMvc;
