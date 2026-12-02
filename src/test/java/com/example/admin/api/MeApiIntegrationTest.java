@@ -216,8 +216,9 @@ class MeApiIntegrationTest
         String token = loginAndGetToken("viewer01");
         mockMvc.perform(get("/api/players").header(HttpHeaders.AUTHORIZATION, bearer(token)))
                 .andExpect(status().isOk());
+        // 규칙에 없는 /api 경로는 로그인했어도 기본 거부(403)다. 자세한 내용은 ApiGroupAccessIntegrationTest.
         mockMvc.perform(get("/api/does-not-exist").header(HttpHeaders.AUTHORIZATION, bearer(token)))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isForbidden());
     }
 
     @Test

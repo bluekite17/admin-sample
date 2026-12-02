@@ -81,6 +81,12 @@ class GlobalExceptionHandlerTest
             throw new DomainException(ErrorCode.AUTHENTICATION_FAILED, "Invalid login id or password");
         }
 
+        @GetMapping("/denied")
+        String denied()
+        {
+            throw new DomainException(ErrorCode.ACCESS_DENIED, "Approval requires a supervisor");
+        }
+
         @GetMapping("/boom")
         String boom()
         {
@@ -135,6 +141,17 @@ class GlobalExceptionHandlerTest
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(401))
                 .andExpect(jsonPath("$.code").value("AUTHENTICATION_FAILED"));
+    }
+
+    @Test
+    @DisplayName("권한이 없으면 403과 ACCESS_DENIED로 응답한다")
+    void accessDenied() throws Exception
+    {
+        mockMvc.perform(get("/test/denied"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
     }
 
     @Test

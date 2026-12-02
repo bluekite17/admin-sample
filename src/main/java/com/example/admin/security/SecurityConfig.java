@@ -1,10 +1,12 @@
 package com.example.admin.security;
 
+import com.example.admin.domain.permission.ApiGroup;
 import com.example.admin.persistence.OperatorRepository;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -19,8 +21,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * <p>Spring Security 6부터는 WebSecurityConfigurerAdapter를 상속하는 대신 {@link SecurityFilterChain}을
  * 빈으로 등록하고, 설정은 람다 DSL로 쓴다. 7에서는 {@code and()}로 이어 붙이는 옛 방식이 없어졌다.
  *
- * <p>로그인 경로를 뺀 모든 요청은 로그인(유효한 토큰)을 요구한다. 토큰을 확인하는 필터와 401 응답을 여기서 연결한다.
- * API 그룹별 접근 제어(403)는 이후 단계에서 더한다.
+ * <p>로그인 경로를 뺀 모든 요청은 로그인(유효한 토큰)을 요구한다. 토큰을 확인하는 필터와 401 응답을 여기서 연결하고,
+ * API 그룹별 접근 제어(403)도 여기서 경로 규칙으로 정한다. 새 API를 추가하면 이 규칙도 함께 추가해야 한다.
  */
 @Configuration
 @EnableConfigurationProperties(TokenProperties.class)
@@ -46,7 +48,10 @@ public class SecurityConfig
                 // 기본 로그아웃(/logout)은 세션용이라 쓰지 않는다. 토큰 폐기는 따로 만든다.
                 .logout(AbstractHttpConfigurer::disable)
                 // 인증 정보가 없거나 틀린 요청은 다른 오류 응답과 같은 모양의 401로 막는다.
-                .exceptionHandling(handling -> handling.authenticationEntryPoint(new ProblemAuthenticationEntryPoint()))
+                // 로그인하지 않았으면 401, 로그인했지만 그룹을 쓸 수 없으면 403이다.
+                .exceptionHandling(handling -> handling
+                        .authenticationEntryPoint(new ProblemAuthenticationEntryPoint())
+                        .accessDeniedHandler(new ProblemAccessDeniedHandler()))
                 // 토큰 확인은 권한 검사보다 먼저 해야 하므로 Spring Security의 로그인 필터 자리 앞에 끼운다.
                 .addFilterBefore(
                         new BearerTokenAuthenticationFilter(tokenStore, operatorRepository),
@@ -54,9 +59,23 @@ public class SecurityConfig
                 .authorizeHttpRequests(auth -> auth
                         // 로그인은 토큰이 없는 상태에서 하는 것이라 열어 둔다.
                         .requestMatchers("/api/auth/login").permitAll()
-                        // 나머지는 모두 로그인해야 한다. 그룹별 접근 제어(403)는 14단계에서 더한다.
+                        // 로그인한 사람이면 레벨과 상관없이 자기 정보를 볼 수 있다.
+                        .requestMatchers(HttpMethod.GET, "/api/me").authenticated()
+                        // API 그룹별 접근 제어. 경로와 메서드마다 필요한 그룹을 정하고, 레벨이 그 그룹을 쓸 수 있는지는
+                        // PermissionPolicy가 판단한다. 더 좁은 경로를 먼저 적는다(위에서부터 처음 맞는 규칙이 적용된다).
+                        .requestMatchers(HttpMethod.GET, "/api/players/*/audit-logs").access(requires(ApiGroup.AUDIT_LOG_READ))
+                        .requestMatchers(HttpMethod.GET, "/api/players", "/api/players/*").access(requires(ApiGroup.PLAYER_READ))
+                        .requestMatchers(HttpMethod.PUT, "/api/players/*").access(requires(ApiGroup.PLAYER_UPDATE))
+                        // 위 규칙에 없는 /api 경로는 모두 거부한다. 새 API를 만들 때 규칙을 빠뜨려도 열려 버리지 않고
+                        // 막혀서 바로 드러나게 하려는 것이다(기본 거부).
+                        .requestMatchers("/api/**").denyAll()
                         .anyRequest().authenticated());
         return http.build();
+    }
+
+    private static ApiGroupAuthorizationManager requires(ApiGroup group)
+    {
+        return new ApiGroupAuthorizationManager(group);
     }
 
     /**

@@ -18,7 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.security.test.context.support.WithMockUser;
+import com.example.admin.security.WithOperator;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -32,7 +32,7 @@ import org.springframework.test.web.servlet.MockMvc;
 })
 @AutoConfigureMockMvc
 // 플레이어 조회 동작을 보는 테스트라 로그인한 사용자로 요청한다. 인증 자체는 MeApiIntegrationTest에서 확인한다.
-@WithMockUser
+@WithOperator
 class PlayerApiIntegrationTest
 {
     private static final Instant CREATED = Instant.parse("2026-10-01T00:00:00Z");
@@ -201,11 +201,12 @@ class PlayerApiIntegrationTest
     }
 
     @Test
-    @DisplayName("조회 전용 경로에 POST를 보내면 405로 응답한다")
-    void postIsNotAllowed() throws Exception
+    @DisplayName("규칙에 없는 메서드(POST)는 405가 아니라 403으로 거부한다")
+    void postIsDenied() throws Exception
     {
+        // 접근 규칙에 없는 API는 기본 거부라서, 요청이 컨트롤러에 닿기 전에 막힌다.
         mockMvc.perform(post("/api/players"))
-                .andExpect(status().isMethodNotAllowed())
-                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
     }
 }

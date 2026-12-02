@@ -27,7 +27,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.security.test.context.support.WithMockUser;
+import com.example.admin.security.WithOperator;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -36,7 +36,7 @@ import org.springframework.test.web.servlet.MockMvc;
 // 이 테스트는 응답 모양만 보므로 로그인한 사용자로 요청한다. 인증 자체는 MeApiIntegrationTest에서 확인한다.
 @WebMvcTest(PlayerController.class)
 @Import(SecurityConfig.class)
-@WithMockUser
+@WithOperator
 class PlayerControllerTest
 {
     // SecurityConfig가 토큰 필터를 만들 때 필요한 빈들. 이 테스트에서는 쓰이지 않는다.
