@@ -181,12 +181,12 @@ class PlayerControllerTest
     private static final String JSON = "application/json";
 
     @Test
-    @WithOperator(level = OperatorLevel.OPERATOR)
-    @DisplayName("닉네임 수정은 수정된 플레이어를 200으로 응답하고 서비스에 ID와 닉네임을 넘긴다")
+    @WithOperator(level = OperatorLevel.OPERATOR, operatorId = 3)
+    @DisplayName("닉네임 수정은 수정된 플레이어를 200으로 응답하고 서비스에 로그인한 운영자 ID와 대상 ID, 닉네임을 넘긴다")
     void updatesPlayer() throws Exception
     {
         Instant updated = Instant.parse("2026-12-01T09:00:00Z");
-        given(playerService.updateNickname(1L, "NightOwl"))
+        given(playerService.updateNickname(3L, 1L, "NightOwl"))
                 .willReturn(new Player(1, "NightOwl", PlayerStatus.LOCKED, 1200, CREATED, updated));
 
         mockMvc.perform(put("/api/players/1").contentType(JSON).content("{\"nickname\":\"NightOwl\"}"))
@@ -197,11 +197,11 @@ class PlayerControllerTest
                 .andExpect(jsonPath("$.gems").value(1200))
                 .andExpect(jsonPath("$.updatedAt").value("2026-12-01T09:00:00Z"));
 
-        verify(playerService).updateNickname(1L, "NightOwl");
+        verify(playerService).updateNickname(3L, 1L, "NightOwl");
     }
 
     @Test
-    @WithOperator(level = OperatorLevel.OPERATOR)
+    @WithOperator(level = OperatorLevel.OPERATOR, operatorId = 3)
     @DisplayName("정의되지 않은 필드(gems, status 등)가 오면 서비스를 부르지 않고 400으로 거부한다")
     void unknownFieldsAreRejected() throws Exception
     {
@@ -219,7 +219,7 @@ class PlayerControllerTest
     }
 
     @Test
-    @WithOperator(level = OperatorLevel.OPERATOR)
+    @WithOperator(level = OperatorLevel.OPERATOR, operatorId = 3)
     @DisplayName("본문이 없거나 깨진 JSON이면 400이다")
     void badBody() throws Exception
     {
@@ -231,14 +231,14 @@ class PlayerControllerTest
     }
 
     @Test
-    @WithOperator(level = OperatorLevel.OPERATOR)
+    @WithOperator(level = OperatorLevel.OPERATOR, operatorId = 3)
     @DisplayName("서비스가 입력 오류를 던지면 400과 그 메시지로, 없는 플레이어면 404로 응답한다")
     void serviceErrors() throws Exception
     {
-        given(playerService.updateNickname(1L, "bad name"))
+        given(playerService.updateNickname(3L, 1L, "bad name"))
                 .willThrow(new DomainException(ErrorCode.INVALID_INPUT,
                         "nickname may contain only letters, digits and underscore"));
-        given(playerService.updateNickname(9L, "NightOwl"))
+        given(playerService.updateNickname(3L, 9L, "NightOwl"))
                 .willThrow(new DomainException(ErrorCode.NOT_FOUND, "Player not found: id=9"));
 
         mockMvc.perform(put("/api/players/1").contentType(JSON).content("{\"nickname\":\"bad name\"}"))
@@ -251,7 +251,7 @@ class PlayerControllerTest
     }
 
     @Test
-    @WithOperator(level = OperatorLevel.OPERATOR)
+    @WithOperator(level = OperatorLevel.OPERATOR, operatorId = 3)
     @DisplayName("ID가 숫자가 아니면 400이다")
     void invalidPathId() throws Exception
     {

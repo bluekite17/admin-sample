@@ -11,7 +11,7 @@ class WithOperatorSecurityContextFactory implements WithSecurityContextFactory<W
     @Override
     public SecurityContext createSecurityContext(WithOperator annotation)
     {
-        Operator operator = new Operator(1, "test-operator", "test-hash", annotation.level());
+        Operator operator = new Operator(annotation.operatorId(), "test-operator", "test-hash", annotation.level());
         OperatorPrincipal principal = new OperatorPrincipal(operator);
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(

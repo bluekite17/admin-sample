@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.example.admin.domain.model.OperatorLevel;
 import com.example.admin.domain.model.Player;
 import com.example.admin.domain.model.PlayerStatus;
+import com.example.admin.persistence.AuditLogRepository;
 import com.example.admin.persistence.PlayerEntity;
 import com.example.admin.persistence.PlayerRepository;
 import java.time.Instant;
@@ -47,11 +48,15 @@ class PlayerApiIntegrationTest
     @Autowired
     private PlayerRepository playerRepository;
 
+    @Autowired
+    private AuditLogRepository auditLogRepository;
+
     // @SpringBootTest는 테스트가 끝나도 되돌리지 않으므로, 매번 비우고 같은 데이터로 시작한다.
     @BeforeEach
     void saveSamples()
     {
         playerRepository.deleteAllInBatch();
+        auditLogRepository.deleteAllInBatch();
         save(1, "SilentFox", PlayerStatus.ACTIVE, 1200, CREATED, UPDATED);
         save(2, "silentOwl", PlayerStatus.LOCKED, 0, CREATED, CREATED);
         save(3, "PixelFox", PlayerStatus.ACTIVE, 99, CREATED, CREATED);
@@ -221,8 +226,8 @@ class PlayerApiIntegrationTest
     }
 
     @Test
-    @WithOperator(level = OperatorLevel.OPERATOR)
-    @DisplayName("닉네임 수정은 저장된 값을 바꾸고, 바뀐 플레이어를 응답한다")
+    @WithOperator(level = OperatorLevel.OPERATOR, operatorId = 3)
+    @DisplayName("닉네임 수정은 저장된 값을 바꾸고, 바뀐 플레이어를 응답하고, 변경 이력을 남긴다")
     void updateNickname() throws Exception
     {
         mockMvc.perform(put("/api/players/2")
@@ -245,6 +250,17 @@ class PlayerApiIntegrationTest
         assertThat(nicknameOf(2)).isEqualTo("별빛_2호");
         // 다른 플레이어는 건드리지 않는다.
         assertThat(nicknameOf(1)).isEqualTo("SilentFox");
+
+        // 수정한 운영자(로그인한 사용자), 대상, 이전 값과 새 값이 이력으로 남는다.
+        assertThat(auditLogRepository.findAll()).singleElement().satisfies(log ->
+        {
+            var entry = log.toDomain();
+            assertThat(entry.operatorId()).isEqualTo(3);
+            assertThat(entry.targetPlayerId()).isEqualTo(2);
+            assertThat(entry.field()).isEqualTo("nickname");
+            assertThat(entry.beforeValue()).isEqualTo("silentOwl");
+            assertThat(entry.afterValue()).isEqualTo("별빛_2호");
+        });
     }
 
     @Test
@@ -278,6 +294,7 @@ class PlayerApiIntegrationTest
         assertThat(stored.toDomain().nickname()).isEqualTo("silentOwl");
         assertThat(stored.toDomain().gems()).isZero();
         assertThat(stored.toDomain().status()).isEqualTo(PlayerStatus.LOCKED);
+        assertThat(auditLogRepository.count()).isZero();
     }
 
     @Test
@@ -299,6 +316,7 @@ class PlayerApiIntegrationTest
                     .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
         }
         assertThat(nicknameOf(2)).isEqualTo("silentOwl");
+        assertThat(auditLogRepository.count()).isZero();
     }
 
     @Test
@@ -311,6 +329,7 @@ class PlayerApiIntegrationTest
                         .content("{\"nickname\":\"SilentFox\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.updatedAt").value("2026-10-05T12:30:00Z"));
+        assertThat(auditLogRepository.count()).isZero();
     }
 
     @Test
@@ -323,6 +342,7 @@ class PlayerApiIntegrationTest
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
         mockMvc.perform(put("/api/players/0").contentType(MediaType.APPLICATION_JSON).content("{\"nickname\":\"a\"}"))
                 .andExpect(status().isBadRequest());
+        assertThat(auditLogRepository.count()).isZero();
     }
 
     @Test
@@ -336,5 +356,6 @@ class PlayerApiIntegrationTest
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.requiredGroup").value("PLAYER_UPDATE"));
         assertThat(nicknameOf(2)).isEqualTo("silentOwl");
+        assertThat(auditLogRepository.count()).isZero();
     }
 }

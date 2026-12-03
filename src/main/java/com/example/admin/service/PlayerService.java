@@ -2,8 +2,11 @@ package com.example.admin.service;
 
 import com.example.admin.domain.exception.DomainException;
 import com.example.admin.domain.exception.ErrorCode;
+import com.example.admin.domain.model.AuditLogEntry;
 import com.example.admin.domain.model.Player;
 import com.example.admin.domain.model.PlayerStatus;
+import com.example.admin.persistence.AuditLogEntity;
+import com.example.admin.persistence.AuditLogRepository;
 import com.example.admin.persistence.PlayerEntity;
 import com.example.admin.persistence.PlayerRepository;
 import java.time.Clock;
@@ -28,12 +31,20 @@ public class PlayerService
     // PlayerRepository.search의 escape '!'와 같은 문자여야 한다.
     private static final char LIKE_ESCAPE = '!';
 
+    /**
+     * 변경 이력에 적는 필드 이름. 플레이어 응답(JSON)의 필드 이름과 같게 맞춘다.
+     * 이력 조회 API가 이 값을 그대로 내보내므로 바꾸면 API 응답이 달라진다.
+     */
+    public static final String FIELD_NICKNAME = "nickname";
+
     private final PlayerRepository playerRepository;
+    private final AuditLogRepository auditLogRepository;
     private final Clock clock;
 
-    public PlayerService(PlayerRepository playerRepository, Clock clock)
+    public PlayerService(PlayerRepository playerRepository, AuditLogRepository auditLogRepository, Clock clock)
     {
         this.playerRepository = playerRepository;
+        this.auditLogRepository = auditLogRepository;
         this.clock = clock;
     }
 
@@ -47,12 +58,18 @@ public class PlayerService
      * 플레이어의 닉네임을 바꾸고 바뀐 플레이어를 돌려준다. 바꿀 수 있는 값은 닉네임뿐이고 잠금 상태와 재화는
      * 건드리지 않는다. 앞뒤 공백은 떼어 저장한다.
      *
+     * <p>닉네임 수정과 변경 이력 저장은 이 메서드의 트랜잭션 하나로 묶인다. 둘 중 하나라도 실패하면(예외가 나면)
+     * 함께 되돌려져서, 이력 없이 바뀐 닉네임이나 바뀐 적 없는 닉네임의 이력이 남지 않는다.
+     * 이력에 들어가는 시각은 플레이어의 수정 시각과 같은 값이다.
+     *
      * <p>검사 순서는 ID 형식(400), 대상 존재(404), 새 닉네임 규칙(400)이다. 닉네임 규칙은 도메인 모델
      * {@link Player}가 갖고 있어서, 대상을 읽어 온 뒤 새 값을 넣어 보는 과정에서 검증된다.
-     * 정규화한 새 닉네임이 지금과 같으면 아무것도 쓰지 않고 그대로 돌려준다(수정 시각도 바뀌지 않는다).
+     * 정규화한 새 닉네임이 지금과 같으면 바뀐 것이 없으므로 아무것도 쓰지 않는다(이력도, 수정 시각도).
+     *
+     * @param operatorId 수정한 운영자. 이력에 기록된다.
      */
     @Transactional
-    public Player updateNickname(long playerId, String nickname)
+    public Player updateNickname(long operatorId, long playerId, String nickname)
     {
         Player current = load(playerId);
 
@@ -64,7 +81,12 @@ public class PlayerService
         {
             return current;
         }
+
+        // 이력 항목을 먼저 만든다. 운영자 ID 같은 값이 잘못되었다면 아무것도 저장하기 전에 여기서 실패한다.
+        AuditLogEntry entry = new AuditLogEntry(
+                operatorId, playerId, now, FIELD_NICKNAME, current.nickname(), updated.nickname());
         playerRepository.save(PlayerEntity.from(updated));
+        auditLogRepository.save(AuditLogEntity.from(entry));
         return updated;
     }
 

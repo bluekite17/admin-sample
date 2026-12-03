@@ -20,4 +20,7 @@ import org.springframework.security.test.context.support.WithSecurityContext;
 public @interface WithOperator
 {
     OperatorLevel level() default OperatorLevel.VIEWER;
+
+    /** 이력에 기록되는 운영자 ID를 확인할 때 플레이어 ID와 구별되도록 바꿀 수 있다. */
+    long operatorId() default 1;
 }
