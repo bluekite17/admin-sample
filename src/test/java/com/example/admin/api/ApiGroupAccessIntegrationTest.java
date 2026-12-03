@@ -32,8 +32,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * API 그룹별 접근 제어(403)를 로그인으로 받은 실제 토큰으로 확인한다.
  *
  * <p>이 테스트는 "접근 제어를 통과했는가"만 본다. 통과한 뒤의 응답(수정 결과 등)은 각 API의 테스트에서 확인한다.
- * 통과하면 본문이 없어 400이 나오거나, 아직 구현되지 않은 API(변경 이력 조회)는 404가 나오므로,
- * 403도 401도 아니라는 점으로 확인한다. 변경 이력 조회를 구현하는 단계(18)에서 실제 응답 확인으로 바꾼다.
+ * 통과하면 본문이 없어 400이 나오거나 대상이 없어 404가 나올 수 있으므로, 수정 API는 403도 401도 아니라는
+ * 점으로 확인한다. 변경 이력 조회의 실제 응답은 AuditLogApiIntegrationTest가 확인한다.
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:sqlite:target/access-api-test.db",
@@ -139,7 +139,8 @@ class ApiGroupAccessIntegrationTest
         {
             assertThat(statusOf(get("/api/players"), loginId)).as(loginId).isEqualTo(200);
             assertThat(statusOf(get("/api/players/1"), loginId)).as(loginId).isEqualTo(404);
-            assertThat(statusOf(get("/api/players/1/audit-logs"), loginId)).as(loginId).isNotIn(401, 403);
+            // 없는 플레이어의 이력이라 404이다. 403이 아니라는 것이 접근 제어를 통과했다는 뜻이다.
+            assertThat(statusOf(get("/api/players/1/audit-logs"), loginId)).as(loginId).isEqualTo(404);
         }
     }
 

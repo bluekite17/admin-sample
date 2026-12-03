@@ -13,7 +13,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -26,8 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PlayerService
 {
-    public static final int MAX_PAGE_SIZE = 100;
-
     // PlayerRepository.search의 escape '!'와 같은 문자여야 한다.
     private static final char LIKE_ESCAPE = '!';
 
@@ -111,17 +108,7 @@ public class PlayerService
     @Transactional(readOnly = true)
     public Page<Player> searchPlayers(String nickname, PlayerStatus status, int page, int size)
     {
-        if (page < 0)
-        {
-            throw new DomainException(ErrorCode.INVALID_INPUT, "page must be 0 or greater");
-        }
-        if (size < 1 || size > MAX_PAGE_SIZE)
-        {
-            throw new DomainException(ErrorCode.INVALID_INPUT,
-                    "size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-
-        Pageable pageable = PageRequest.of(page, size, Sort.by("id"));
+        Pageable pageable = PageRules.pageable(page, size, Sort.by("id"));
         return playerRepository.search(toLikePattern(nickname), status, pageable)
                 .map(PlayerEntity::toDomain);
     }

@@ -223,3 +223,49 @@ Content-Type: application/json
 {
   "nickname": "NightOwl"
 }
+
+### 6. 변경 이력 조회 (Audit Log) ------------------------------
+### 사전 조건: 1-1 또는 1-2로 로그인한다. 이력은 5-1처럼 닉네임을 수정하면 쌓인다.
+### 최근 변경이 먼저 나온다. VIEWER도 읽을 수 있다(AUDIT_LOG_READ).
+
+### 응답 항목: targetPlayerId, operatorId, operatorLoginId(수정한 운영자), field, beforeValue, afterValue, changedAt
+
+### 6-1. 변경 이력 조회 (기본 페이징: page=0, size=20) -> 200
+GET {{baseUrl}}/api/players/2/audit-logs
+Authorization: Bearer {{accessToken}}
+
+> {%
+    client.test("이력 목록 조회 성공 (200)", function () {
+        client.assert(response.status === 200, "Expected 200 but got " + response.status);
+        client.assert(Array.isArray(response.body.items), "items should be an array");
+    });
+%}
+
+### 6-2. 페이지를 나눠 조회 (한 페이지에 1건) -> 200
+GET {{baseUrl}}/api/players/2/audit-logs?page=0&size=1
+Authorization: Bearer {{accessToken}}
+
+### 6-3. 이력이 없는 플레이어 -> 200 (items=[], totalPages=0)
+GET {{baseUrl}}/api/players/3/audit-logs
+Authorization: Bearer {{accessToken}}
+
+### 6-4. 없는 플레이어 -> 404
+GET {{baseUrl}}/api/players/9999/audit-logs
+Authorization: Bearer {{accessToken}}
+
+> {%
+    client.test("없는 플레이어는 404", function () {
+        client.assert(response.status === 404, "Expected 404 but got " + response.status);
+    });
+%}
+
+### 6-5. size가 허용 범위(1~100)를 벗어남 -> 400
+GET {{baseUrl}}/api/players/2/audit-logs?size=101
+Authorization: Bearer {{accessToken}}
+
+### 6-6. page가 음수 -> 400
+GET {{baseUrl}}/api/players/2/audit-logs?page=-1
+Authorization: Bearer {{accessToken}}
+
+### 6-7. 토큰 없이 조회 -> 401
+GET {{baseUrl}}/api/players/2/audit-logs
