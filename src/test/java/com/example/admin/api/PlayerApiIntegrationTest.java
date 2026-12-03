@@ -1,11 +1,14 @@
 package com.example.admin.api;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.example.admin.domain.model.OperatorLevel;
 import com.example.admin.domain.model.Player;
 import com.example.admin.domain.model.PlayerStatus;
 import com.example.admin.persistence.PlayerEntity;
@@ -208,5 +211,130 @@ class PlayerApiIntegrationTest
         mockMvc.perform(post("/api/players"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+    }
+
+    // 수정 API 확인: PLAYER_UPDATE 그룹이 있는 OPERATOR로 요청한다. (클래스에 걸린 기본 VIEWER보다 메서드 설정이 우선한다.)
+
+    private String nicknameOf(long id)
+    {
+        return playerRepository.findById(id).orElseThrow().toDomain().nickname();
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.OPERATOR)
+    @DisplayName("닉네임 수정은 저장된 값을 바꾸고, 바뀐 플레이어를 응답한다")
+    void updateNickname() throws Exception
+    {
+        mockMvc.perform(put("/api/players/2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"별빛_2호\"}"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.id").value(2))
+                .andExpect(jsonPath("$.nickname").value("별빛_2호"))
+                // 잠금 상태, 재화, 생성 시각은 그대로다.
+                .andExpect(jsonPath("$.status").value("LOCKED"))
+                .andExpect(jsonPath("$.gems").value(0))
+                .andExpect(jsonPath("$.createdAt").value("2026-10-01T00:00:00Z"))
+                .andExpect(jsonPath("$.updatedAt").isString());
+
+        // 상세 조회로 다시 읽어도 같은 값이다.
+        mockMvc.perform(get("/api/players/2"))
+                .andExpect(jsonPath("$.nickname").value("별빛_2호"))
+                .andExpect(jsonPath("$.updatedAt").value(org.hamcrest.Matchers.not("2026-10-01T00:00:00Z")));
+        assertThat(nicknameOf(2)).isEqualTo("별빛_2호");
+        // 다른 플레이어는 건드리지 않는다.
+        assertThat(nicknameOf(1)).isEqualTo("SilentFox");
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.SUPERVISOR)
+    @DisplayName("SUPERVISOR도 닉네임을 수정할 수 있다")
+    void supervisorCanUpdate() throws Exception
+    {
+        mockMvc.perform(put("/api/players/3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"PixelCat\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nickname").value("PixelCat"));
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.OPERATOR)
+    @DisplayName("gems나 status 같은 다른 필드를 함께 보내면 400이고 아무것도 바뀌지 않는다")
+    void sensitiveFieldsAreRejected() throws Exception
+    {
+        for (String body : new String[] {
+                "{\"nickname\":\"Hacker\",\"gems\":999999}",
+                "{\"nickname\":\"Hacker\",\"status\":\"ACTIVE\"}",
+                "{\"gems\":999999}"})
+        {
+            mockMvc.perform(put("/api/players/2").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
+
+        PlayerEntity stored = playerRepository.findById(2L).orElseThrow();
+        assertThat(stored.toDomain().nickname()).isEqualTo("silentOwl");
+        assertThat(stored.toDomain().gems()).isZero();
+        assertThat(stored.toDomain().status()).isEqualTo(PlayerStatus.LOCKED);
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.OPERATOR)
+    @DisplayName("닉네임 규칙을 어기거나 닉네임이 없으면 400이고 저장된 값은 그대로다")
+    void invalidNickname() throws Exception
+    {
+        for (String body : new String[] {
+                "{\"nickname\":\"\"}",
+                "{\"nickname\":\"   \"}",
+                "{\"nickname\":null}",
+                "{}",
+                "{\"nickname\":\"has space\"}",
+                "{\"nickname\":\"<script>\"}",
+                "{\"nickname\":\"abcdefghijklmnopqrstu\"}"})
+        {
+            mockMvc.perform(put("/api/players/2").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
+        assertThat(nicknameOf(2)).isEqualTo("silentOwl");
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.OPERATOR)
+    @DisplayName("같은 닉네임으로 수정하면 200이고 수정 시각은 바뀌지 않는다")
+    void sameNicknameKeepsUpdatedAt() throws Exception
+    {
+        mockMvc.perform(put("/api/players/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"SilentFox\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.updatedAt").value("2026-10-05T12:30:00Z"));
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.OPERATOR)
+    @DisplayName("없는 플레이어는 404, ID가 1보다 작으면 400이다")
+    void missingOrInvalidId() throws Exception
+    {
+        mockMvc.perform(put("/api/players/9999").contentType(MediaType.APPLICATION_JSON).content("{\"nickname\":\"a\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        mockMvc.perform(put("/api/players/0").contentType(MediaType.APPLICATION_JSON).content("{\"nickname\":\"a\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.VIEWER)
+    @DisplayName("조회 전용 VIEWER는 수정할 수 없고 값도 바뀌지 않는다")
+    void viewerCannotUpdate() throws Exception
+    {
+        mockMvc.perform(put("/api/players/2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"Hacker\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.requiredGroup").value("PLAYER_UPDATE"));
+        assertThat(nicknameOf(2)).isEqualTo("silentOwl");
     }
 }

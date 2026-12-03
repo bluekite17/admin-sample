@@ -24,7 +24,7 @@ import org.springframework.context.annotation.Import;
         "spring.jpa.hibernate.ddl-auto=create"
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(PlayerService.class)
+@Import({PlayerService.class, FixedClockConfig.class})
 class PlayerServiceTest
 {
     private static final Instant AT = Instant.parse("2026-11-01T00:00:00Z");

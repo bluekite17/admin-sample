@@ -145,3 +145,81 @@ Content-Type: application/json
 ### 4-2. 등록되지 않은 /api 경로 접근 (기본 거부 정책) -> 403
 DELETE {{baseUrl}}/api/players/1
 Authorization: Bearer {{accessToken}}
+
+### 5. 플레이어 닉네임 수정 (PUT /api/players/{id}) -----------
+### ※ 먼저 1-2(OPERATOR 로그인) 또는 1-3(SUPERVISOR 로그인)을 실행한 뒤 호출한다. VIEWER는 403이다.
+### ※ 바꿀 수 있는 필드는 nickname 하나다. gems, status 같은 다른 필드를 보내면 400으로 거부한다.
+
+### 5-1. 닉네임 수정 (ID=2) -> 200, 수정된 플레이어 응답
+PUT {{baseUrl}}/api/players/2
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "nickname": "별빛_2호"
+}
+
+> {%
+    client.test("닉네임 수정 성공 (200)", function () {
+        client.assert(response.status === 200, "Expected 200 but got " + response.status);
+        client.assert(response.body.nickname === "별빛_2호", "nickname not updated");
+    });
+%}
+
+### 5-2. 같은 닉네임으로 다시 수정 -> 200 (수정 시각 updatedAt은 바뀌지 않음)
+PUT {{baseUrl}}/api/players/2
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "nickname": "별빛_2호"
+}
+
+### 5-3. 수정할 수 없는 필드(gems)를 함께 보냄 -> 400 (아무것도 바뀌지 않음)
+PUT {{baseUrl}}/api/players/2
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "nickname": "Hacker",
+  "gems": 999999
+}
+
+> {%
+    client.test("정의되지 않은 필드는 거부 (400)", function () {
+        client.assert(response.status === 400, "Expected 400 but got " + response.status);
+    });
+%}
+
+### 5-4. 닉네임 규칙 위반 (공백 포함) -> 400
+PUT {{baseUrl}}/api/players/2
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "nickname": "has space"
+}
+
+### 5-5. 닉네임 누락 -> 400
+PUT {{baseUrl}}/api/players/2
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{}
+
+### 5-6. 없는 플레이어 수정 -> 404
+PUT {{baseUrl}}/api/players/9999
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "nickname": "NightOwl"
+}
+
+### 5-7. 토큰 없이 수정 -> 401
+PUT {{baseUrl}}/api/players/2
+Content-Type: application/json
+
+{
+  "nickname": "NightOwl"
+}

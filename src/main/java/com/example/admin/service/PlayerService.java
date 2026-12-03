@@ -6,6 +6,9 @@ import com.example.admin.domain.model.Player;
 import com.example.admin.domain.model.PlayerStatus;
 import com.example.admin.persistence.PlayerEntity;
 import com.example.admin.persistence.PlayerRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -26,14 +29,46 @@ public class PlayerService
     private static final char LIKE_ESCAPE = '!';
 
     private final PlayerRepository playerRepository;
+    private final Clock clock;
 
-    public PlayerService(PlayerRepository playerRepository)
+    public PlayerService(PlayerRepository playerRepository, Clock clock)
     {
         this.playerRepository = playerRepository;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
     public Player getPlayer(long playerId)
+    {
+        return load(playerId);
+    }
+
+    /**
+     * 플레이어의 닉네임을 바꾸고 바뀐 플레이어를 돌려준다. 바꿀 수 있는 값은 닉네임뿐이고 잠금 상태와 재화는
+     * 건드리지 않는다. 앞뒤 공백은 떼어 저장한다.
+     *
+     * <p>검사 순서는 ID 형식(400), 대상 존재(404), 새 닉네임 규칙(400)이다. 닉네임 규칙은 도메인 모델
+     * {@link Player}가 갖고 있어서, 대상을 읽어 온 뒤 새 값을 넣어 보는 과정에서 검증된다.
+     * 정규화한 새 닉네임이 지금과 같으면 아무것도 쓰지 않고 그대로 돌려준다(수정 시각도 바뀌지 않는다).
+     */
+    @Transactional
+    public Player updateNickname(long playerId, String nickname)
+    {
+        Player current = load(playerId);
+
+        // SQLite가 밀리초까지만 저장하므로 미리 밀리초로 맞춘다. 그렇지 않으면 수정 응답의 시각과
+        // 다음 조회에서 읽은 시각이 소수점 아래에서 달라진다.
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        Player updated = current.withNickname(nickname, now);
+        if (updated.nickname().equals(current.nickname()))
+        {
+            return current;
+        }
+        playerRepository.save(PlayerEntity.from(updated));
+        return updated;
+    }
+
+    private Player load(long playerId)
     {
         // ID는 1 이상으로만 만들어진다. 0이나 음수는 "없는 대상"이 아니라 잘못된 입력이다.
         if (playerId < 1)

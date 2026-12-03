@@ -273,7 +273,7 @@ class AuthFlowIntegrationTest
         }
     }
 
-    /** 접근 제어를 통과했는지. 아직 없는 API는 404나 405가 나오므로 401과 403이 아니면 통과로 본다. */
+    /** 접근 제어를 통과했는지. 통과한 뒤 400이나 404가 나올 수 있으므로 401과 403이 아니면 통과로 본다. */
     private boolean isAllowed(MockHttpServletRequestBuilder request, String token) throws Exception
     {
         int status = statusOf(request, token);

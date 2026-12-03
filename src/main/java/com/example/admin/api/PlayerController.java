@@ -4,6 +4,8 @@ import com.example.admin.domain.model.PlayerStatus;
 import com.example.admin.service.PlayerService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -34,6 +36,17 @@ public class PlayerController
         return PageResponse.from(
                 playerService.searchPlayers(nickname, status, page, size),
                 PlayerResponse::from);
+    }
+
+    /**
+     * 플레이어 닉네임 수정. PUT이라 요청 본문이 이 API로 바꿀 수 있는 필드 전체를 담아야 하고, 그 필드는
+     * 닉네임 하나다(없으면 400). 잠금 상태와 재화는 요청 형식에 없고, 보내면 400으로 거부한다.
+     * 수정된 플레이어를 200으로 돌려준다. 이 API를 쓰려면 PLAYER_UPDATE 그룹이 필요하다(SecurityConfig).
+     */
+    @PutMapping("/{playerId}")
+    public PlayerResponse updatePlayer(@PathVariable long playerId, @RequestBody UpdatePlayerRequest request)
+    {
+        return PlayerResponse.from(playerService.updateNickname(playerId, request.nickname()));
     }
 
     /** 플레이어 한 명의 상세 정보. 없으면 PlayerService가 NOT_FOUND를 던지고 공통 핸들러가 404로 바꾼다. */

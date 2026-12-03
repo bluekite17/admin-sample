@@ -6,12 +6,15 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.admin.domain.exception.DomainException;
 import com.example.admin.domain.exception.ErrorCode;
+import com.example.admin.domain.model.OperatorLevel;
 import com.example.admin.domain.model.Player;
 import com.example.admin.domain.model.PlayerStatus;
 import com.example.admin.persistence.OperatorRepository;
@@ -172,5 +175,97 @@ class PlayerControllerTest
         mockMvc.perform(get("/api/players").param("size", "500"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("size must be between 1 and 100"));
+    }
+
+    // 수정 API는 PLAYER_UPDATE 그룹이 있는 OPERATOR로 요청한다. (클래스에 걸린 기본 VIEWER보다 메서드 설정이 우선한다.)
+    private static final String JSON = "application/json";
+
+    @Test
+    @WithOperator(level = OperatorLevel.OPERATOR)
+    @DisplayName("닉네임 수정은 수정된 플레이어를 200으로 응답하고 서비스에 ID와 닉네임을 넘긴다")
+    void updatesPlayer() throws Exception
+    {
+        Instant updated = Instant.parse("2026-12-01T09:00:00Z");
+        given(playerService.updateNickname(1L, "NightOwl"))
+                .willReturn(new Player(1, "NightOwl", PlayerStatus.LOCKED, 1200, CREATED, updated));
+
+        mockMvc.perform(put("/api/players/1").contentType(JSON).content("{\"nickname\":\"NightOwl\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.nickname").value("NightOwl"))
+                .andExpect(jsonPath("$.status").value("LOCKED"))
+                .andExpect(jsonPath("$.gems").value(1200))
+                .andExpect(jsonPath("$.updatedAt").value("2026-12-01T09:00:00Z"));
+
+        verify(playerService).updateNickname(1L, "NightOwl");
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.OPERATOR)
+    @DisplayName("정의되지 않은 필드(gems, status 등)가 오면 서비스를 부르지 않고 400으로 거부한다")
+    void unknownFieldsAreRejected() throws Exception
+    {
+        for (String body : List.of(
+                "{\"nickname\":\"a\",\"gems\":9999}",
+                "{\"nickname\":\"a\",\"status\":\"ACTIVE\"}",
+                "{\"nickname\":\"a\",\"id\":2}",
+                "{\"gems\":9999}"))
+        {
+            mockMvc.perform(put("/api/players/1").contentType(JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
+        verifyNoInteractions(playerService);
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.OPERATOR)
+    @DisplayName("본문이 없거나 깨진 JSON이면 400이다")
+    void badBody() throws Exception
+    {
+        mockMvc.perform(put("/api/players/1").contentType(JSON))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/players/1").contentType(JSON).content("{not json"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(playerService);
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.OPERATOR)
+    @DisplayName("서비스가 입력 오류를 던지면 400과 그 메시지로, 없는 플레이어면 404로 응답한다")
+    void serviceErrors() throws Exception
+    {
+        given(playerService.updateNickname(1L, "bad name"))
+                .willThrow(new DomainException(ErrorCode.INVALID_INPUT,
+                        "nickname may contain only letters, digits and underscore"));
+        given(playerService.updateNickname(9L, "NightOwl"))
+                .willThrow(new DomainException(ErrorCode.NOT_FOUND, "Player not found: id=9"));
+
+        mockMvc.perform(put("/api/players/1").contentType(JSON).content("{\"nickname\":\"bad name\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.detail").value("nickname may contain only letters, digits and underscore"));
+        mockMvc.perform(put("/api/players/9").contentType(JSON).content("{\"nickname\":\"NightOwl\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.OPERATOR)
+    @DisplayName("ID가 숫자가 아니면 400이다")
+    void invalidPathId() throws Exception
+    {
+        mockMvc.perform(put("/api/players/abc").contentType(JSON).content("{\"nickname\":\"a\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("수정 그룹이 없는 VIEWER는 서비스를 부르기 전에 403으로 막힌다")
+    void viewerIsForbidden() throws Exception
+    {
+        mockMvc.perform(put("/api/players/1").contentType(JSON).content("{\"nickname\":\"NightOwl\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.requiredGroup").value("PLAYER_UPDATE"));
+        verifyNoInteractions(playerService);
     }
 }
