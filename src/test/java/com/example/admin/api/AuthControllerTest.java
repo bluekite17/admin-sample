@@ -45,7 +45,7 @@ class AuthControllerTest
     @DisplayName("로그인에 성공하면 토큰과 만료 시각을 200으로 응답한다")
     void loginResponse() throws Exception
     {
-        given(authService.login("viewer01", "pw"))
+        given(authService.login("viewer01", "pw", "127.0.0.1"))
                 .willReturn(new IssuedToken("token-value", Instant.parse("2026-12-01T00:30:00Z")));
 
         mockMvc.perform(post("/api/auth/login")
@@ -56,14 +56,14 @@ class AuthControllerTest
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.expiresAt").value("2026-12-01T00:30:00Z"));
 
-        verify(authService).login("viewer01", "pw");
+        verify(authService).login("viewer01", "pw", "127.0.0.1");
     }
 
     @Test
     @DisplayName("서비스가 인증 실패를 던지면 401로 응답한다")
     void authenticationFailed() throws Exception
     {
-        given(authService.login("viewer01", "bad"))
+        given(authService.login("viewer01", "bad", "127.0.0.1"))
                 .willThrow(new DomainException(ErrorCode.AUTHENTICATION_FAILED, "Invalid login id or password"));
 
         mockMvc.perform(post("/api/auth/login")

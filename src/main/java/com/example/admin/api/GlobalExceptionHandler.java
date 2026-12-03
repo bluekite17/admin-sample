@@ -11,6 +11,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
@@ -63,12 +64,36 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler
         // 404, 405 같은 오류는 body가 null로 들어오고 부모 클래스가 안에서 ProblemDetail을 만든다.
         // 그래서 부모를 먼저 부른 뒤, 만들어진 응답 본문에 code를 붙인다.
         ResponseEntity<Object> response = super.handleExceptionInternal(ex, body, headers, statusCode, request);
+        logRejected(ex, statusCode, request);
         if (response != null && response.getBody() instanceof ProblemDetail problem
                 && (problem.getProperties() == null || !problem.getProperties().containsKey("code")))
         {
             problem.setProperty("code", codeOf(statusCode));
         }
         return response;
+    }
+
+    /**
+     * Spring MVC가 거부한 요청(깨진 JSON, 정의되지 않은 필드, 타입 불일치, 없는 경로, 허용되지 않는 메서드)을
+     * 로그에 남긴다. 상태 코드, 예외 종류, 메서드, 경로만 남긴다.
+     * 예외 메시지에는 클라이언트가 보낸 값(필드 이름이나 본문 조각)이 섞여 있을 수 있고, 그 값으로 로그를 위조하거나
+     * 개인 정보가 남을 수 있어 싣지 않는다. 쿼리 문자열과 요청 본문도 남기지 않는다.
+     * 서버 쪽 문제(5xx)는 원인을 찾을 수 있도록 스택 트레이스와 함께 error로 남긴다.
+     */
+    private void logRejected(Exception ex, HttpStatusCode statusCode, WebRequest request)
+    {
+        String target = request instanceof ServletWebRequest servletRequest
+                ? servletRequest.getRequest().getMethod() + " " + servletRequest.getRequest().getRequestURI()
+                : "unknown";
+        if (statusCode.is5xxServerError())
+        {
+            log.error("Request failed: status={}, request={}", statusCode.value(), target, ex);
+        }
+        else
+        {
+            log.warn("Request rejected: status={}, exception={}, request={}",
+                    statusCode.value(), ex.getClass().getSimpleName(), target);
+        }
     }
 
     // switch 식이라 ErrorCode를 추가하고 여기를 빠뜨리면 컴파일 오류가 난다.

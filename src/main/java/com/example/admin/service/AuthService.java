@@ -39,7 +39,11 @@ public class AuthService
         this.tokenStore = tokenStore;
     }
 
-    public IssuedToken login(String loginId, String password)
+    /**
+     * @param clientAddress 요청을 보낸 클라이언트의 주소. 로그인 실패 로그에만 쓴다(응답이나 토큰에는 넣지 않는다).
+     *                      프록시 헤더(X-Forwarded-For)는 클라이언트가 조작할 수 있어 컨트롤러가 실제 연결 주소를 넘긴다.
+     */
+    public IssuedToken login(String loginId, String password, String clientAddress)
     {
         validateInput(loginId, password);
 
@@ -52,7 +56,7 @@ public class AuthService
         catch (AuthenticationException e)
         {
             // 입력한 로그인 ID는 로그에 남기지 않는다(줄바꿈 등을 섞어 로그를 위조할 수 있다).
-            log.warn("Login failed: {}", e.getClass().getSimpleName());
+            log.warn("Login failed: {}, clientAddress={}", e.getClass().getSimpleName(), clientAddress);
             throw loginFailed();
         }
 
@@ -60,7 +64,7 @@ public class AuthService
         // 암호가 맞아도 비활성 운영자는 토큰을 받지 못한다. 암호를 확인한 뒤에 거부해야 응답 시간이 같다.
         if (principal.operator().level() == OperatorLevel.DISABLED)
         {
-            log.warn("Login failed: disabled operator id={}", principal.operatorId());
+            log.warn("Login failed: disabled operator id={}, clientAddress={}", principal.operatorId(), clientAddress);
             throw loginFailed();
         }
         return tokenStore.issue(principal.operatorId());
