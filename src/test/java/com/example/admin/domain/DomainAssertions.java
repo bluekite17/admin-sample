@@ -23,4 +23,12 @@ public final class DomainAssertions
                 .isThrownBy(action)
                 .satisfies(e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT));
     }
+
+    /** 실행하면 지정한 코드의 도메인 예외가 발생하는지 확인한다. */
+    public static void assertDomainError(ErrorCode code, ThrowingCallable action)
+    {
+        assertThatExceptionOfType(DomainException.class)
+                .isThrownBy(action)
+                .satisfies(e -> assertThat(e.getErrorCode()).isEqualTo(code));
+    }
 }

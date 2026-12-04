@@ -87,6 +87,12 @@ class GlobalExceptionHandlerTest
             throw new DomainException(ErrorCode.ACCESS_DENIED, "Approval requires a supervisor");
         }
 
+        @GetMapping("/conflict")
+        String conflict()
+        {
+            throw new DomainException(ErrorCode.CONFLICT, "Approval request is already APPROVED");
+        }
+
         @GetMapping("/boom")
         String boom()
         {
@@ -152,6 +158,18 @@ class GlobalExceptionHandlerTest
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+    }
+
+    @Test
+    @DisplayName("현재 상태와 맞지 않는 요청은 409와 CONFLICT로 응답한다")
+    void conflict() throws Exception
+    {
+        mockMvc.perform(get("/test/conflict"))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.code").value("CONFLICT"))
+                .andExpect(jsonPath("$.detail").value("Approval request is already APPROVED"));
     }
 
     @Test

@@ -9,5 +9,8 @@ public enum ErrorCode
     INVALID_INPUT,
     NOT_FOUND,
     AUTHENTICATION_FAILED,
-    ACCESS_DENIED
+    ACCESS_DENIED,
+
+    /** 요청은 올바르지만 지금 상태와 맞지 않는다(이미 끝난 승인 요청을 다시 처리하는 경우 등). */
+    CONFLICT
 }
