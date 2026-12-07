@@ -2,8 +2,10 @@ package com.example.admin.api;
 
 import static com.example.admin.TestCredentials.PASSWORD;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -238,15 +240,123 @@ class ApprovalApiIntegrationTest
     }
 
     @Test
-    @DisplayName("아직 만들지 않은 승인 API 경로는 기본 거부(403)이다")
+    @DisplayName("아직 만들지 않은 승인 API 경로와 다른 메서드는 기본 거부(403)이다")
     void otherApprovalPathsAreDenied() throws Exception
     {
         String token = login("supervisor01");
         for (MockHttpServletRequestBuilder request : new MockHttpServletRequestBuilder[] {
-                get("/api/approvals"), get("/api/approvals/1"), post("/api/approvals/1/approve")})
+                post("/api/approvals/1/approve"), post("/api/approvals/1/reject"), post("/api/approvals/1/cancel"),
+                post("/api/approvals/1"), delete("/api/approvals/1"), put("/api/approvals/1"),
+                get("/api/approvals/1/approve")})
         {
             assertThat(mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                     .andReturn().getResponse().getStatus()).isEqualTo(403);
+        }
+    }
+
+    // ---- 조회 ----
+
+    private long createAs(String loginId, String body) throws Exception
+    {
+        String response = mockMvc.perform(create(loginId, body)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        // 요청 시각은 밀리초 단위라, 연달아 만든 요청이 같은 시각이 되는 일이 없도록 잠깐 둔다.
+        Thread.sleep(5);
+        return ((Number) JsonPath.read(response, "$.id")).longValue();
+    }
+
+    private MockHttpServletRequestBuilder read(String loginId, String path) throws Exception
+    {
+        return get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + login(loginId));
+    }
+
+    @Test
+    @DisplayName("요청한 내용이 목록에 최근 순으로, 요청한 운영자와 함께 나온다")
+    void listShowsCreatedRequests() throws Exception
+    {
+        createAs("operator01", LOCK_PLAYER_7);
+        createAs("supervisor01", "{\"type\":\"GEMS_ADJUST\",\"targetPlayerId\":7,\"gemsDelta\":-500}");
+
+        mockMvc.perform(read("operator01", "/api/approvals"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.items[0].type").value("GEMS_ADJUST"))
+                .andExpect(jsonPath("$.items[0].requestedByLoginId").value("supervisor01"))
+                .andExpect(jsonPath("$.items[1].type").value("STATUS_CHANGE"))
+                .andExpect(jsonPath("$.items[1].requestedByLoginId").value("operator01"))
+                .andExpect(jsonPath("$.items[1].status").value("PENDING"));
+    }
+
+    @Test
+    @DisplayName("다른 운영자가 만든 요청도 OPERATOR와 SUPERVISOR가 볼 수 있다")
+    void everyoneWithReadGroupSeesAllRequests() throws Exception
+    {
+        long id = createAs("supervisor01", LOCK_PLAYER_7);
+
+        for (String loginId : new String[] {"operator01", "supervisor01"})
+        {
+            mockMvc.perform(read(loginId, "/api/approvals/" + id))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.id").value(id))
+                    .andExpect(jsonPath("$.requestedByLoginId").value("supervisor01"));
+        }
+    }
+
+    @Test
+    @DisplayName("status로 거르고, page와 size로 나눠 읽을 수 있다")
+    void filterAndPaging() throws Exception
+    {
+        createAs("operator01", LOCK_PLAYER_7);
+        createAs("operator01", "{\"type\":\"GEMS_ADJUST\",\"targetPlayerId\":7,\"gemsDelta\":1}");
+        createAs("operator01", "{\"type\":\"GEMS_ADJUST\",\"targetPlayerId\":7,\"gemsDelta\":2}");
+
+        mockMvc.perform(read("operator01", "/api/approvals?status=PENDING&page=0&size=2"))
+                .andExpect(jsonPath("$.items", org.hamcrest.Matchers.hasSize(2)))
+                .andExpect(jsonPath("$.items[0].gemsDelta").value(2))
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andExpect(jsonPath("$.totalPages").value(2));
+        mockMvc.perform(read("operator01", "/api/approvals?status=PENDING&page=1&size=2"))
+                .andExpect(jsonPath("$.items", org.hamcrest.Matchers.hasSize(1)))
+                .andExpect(jsonPath("$.items[0].type").value("STATUS_CHANGE"));
+        // 처리된 요청이 아직 없으므로 다른 상태는 빈 목록이다.
+        mockMvc.perform(read("operator01", "/api/approvals?status=APPROVED"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", org.hamcrest.Matchers.hasSize(0)))
+                .andExpect(jsonPath("$.totalPages").value(0));
+    }
+
+    @Test
+    @DisplayName("상세 조회는 한 건을 돌려주고, 없으면 404, ID가 잘못되면 400이다")
+    void detailAndErrors() throws Exception
+    {
+        long id = createAs("operator01", LOCK_PLAYER_7);
+
+        mockMvc.perform(read("operator01", "/api/approvals/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.newStatus").value("LOCKED"))
+                .andExpect(jsonPath("$.decidedBy").doesNotExist());
+        mockMvc.perform(read("operator01", "/api/approvals/9999"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        mockMvc.perform(read("operator01", "/api/approvals/0")).andExpect(status().isBadRequest());
+        mockMvc.perform(read("operator01", "/api/approvals/abc")).andExpect(status().isBadRequest());
+        mockMvc.perform(read("operator01", "/api/approvals?status=DONE")).andExpect(status().isBadRequest());
+        mockMvc.perform(read("operator01", "/api/approvals?size=101")).andExpect(status().isBadRequest());
+        mockMvc.perform(read("operator01", "/api/approvals?page=-1")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("VIEWER는 승인 요청을 조회할 수 없고(403), 로그인하지 않으면 401이다")
+    void readAccessControl() throws Exception
+    {
+        long id = createAs("operator01", LOCK_PLAYER_7);
+
+        for (String path : new String[] {"/api/approvals", "/api/approvals/" + id})
+        {
+            mockMvc.perform(read("viewer01", path))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.requiredGroup").value("APPROVAL_READ"));
+            mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
         }
     }
 }

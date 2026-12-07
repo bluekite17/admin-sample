@@ -1,11 +1,13 @@
 package com.example.admin.api;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -14,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.example.admin.domain.exception.DomainException;
 import com.example.admin.domain.exception.ErrorCode;
 import com.example.admin.domain.model.ApprovalRequest;
+import com.example.admin.domain.model.ApprovalStatus;
 import com.example.admin.domain.model.ApprovalType;
 import com.example.admin.domain.model.OperatorLevel;
 import com.example.admin.domain.model.PlayerStatus;
@@ -24,11 +27,14 @@ import com.example.admin.security.WithOperator;
 import com.example.admin.service.ApprovalService;
 import com.example.admin.service.ApprovalView;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -168,5 +174,91 @@ class ApprovalControllerTest
                         .content("{\"type\":\"STATUS_CHANGE\",\"targetPlayerId\":7,\"newStatus\":\"ACTIVE\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CONFLICT"));
+    }
+
+    // ---- 조회 ----
+
+    @Test
+    @DisplayName("목록은 페이지 모양으로 응답하고, 처리된 요청의 처리 정보도 담는다")
+    void listResponse() throws Exception
+    {
+        ApprovalRequest decided = new ApprovalRequest(12L, ApprovalType.STATUS_CHANGE, 7, 3,
+                PlayerStatus.LOCKED, null, ApprovalStatus.REJECTED, T0, 4L, T0.plusSeconds(60), "재확인 필요");
+        given(approvalService.getApprovals(null, 0, 20)).willReturn(new PageImpl<>(
+                List.of(new ApprovalView(decided, "operator01", "supervisor01")), PageRequest.of(0, 20), 1));
+
+        mockMvc.perform(get("/api/approvals"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(12))
+                .andExpect(jsonPath("$.items[0].status").value("REJECTED"))
+                .andExpect(jsonPath("$.items[0].requestedByLoginId").value("operator01"))
+                .andExpect(jsonPath("$.items[0].decidedBy").value(4))
+                .andExpect(jsonPath("$.items[0].decidedByLoginId").value("supervisor01"))
+                .andExpect(jsonPath("$.items[0].decidedAt").value("2026-12-01T09:01:00Z"))
+                .andExpect(jsonPath("$.items[0].reason").value("재확인 필요"))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1));
+    }
+
+    @Test
+    @DisplayName("status와 page, size 파라미터를 서비스에 그대로 넘긴다")
+    void passesFilterAndPaging() throws Exception
+    {
+        given(approvalService.getApprovals(ApprovalStatus.PENDING, 2, 5))
+                .willReturn(new PageImpl<>(List.of(), PageRequest.of(2, 5), 0));
+
+        mockMvc.perform(get("/api/approvals?status=PENDING&page=2&size=5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isEmpty())
+                .andExpect(jsonPath("$.page").value(2));
+        verify(approvalService).getApprovals(ApprovalStatus.PENDING, 2, 5);
+    }
+
+    @Test
+    @DisplayName("알 수 없는 status나 숫자가 아닌 page는 400이고 서비스를 부르지 않는다")
+    void invalidQueryParameters() throws Exception
+    {
+        mockMvc.perform(get("/api/approvals?status=DONE")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        mockMvc.perform(get("/api/approvals?page=abc")).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/approvals/abc")).andExpect(status().isBadRequest());
+        verifyNoInteractions(approvalService);
+    }
+
+    @Test
+    @DisplayName("서비스가 던진 잘못된 페이지 값은 400으로 응답한다")
+    void invalidPagingFromService() throws Exception
+    {
+        given(approvalService.getApprovals(any(), anyInt(), eq(101)))
+                .willThrow(new DomainException(ErrorCode.INVALID_INPUT, "size must be between 1 and 100"));
+
+        mockMvc.perform(get("/api/approvals?size=101"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+    }
+
+    @Test
+    @DisplayName("상세 조회는 요청 한 건을 응답하고, 없으면 404이다")
+    void detail() throws Exception
+    {
+        given(approvalService.getApproval(12)).willReturn(
+                viewWithId(ApprovalRequest.gemsAdjust(3, 7, -500, T0), 12));
+        given(approvalService.getApproval(99))
+                .willThrow(new DomainException(ErrorCode.NOT_FOUND, "Approval request not found: id=99"));
+        given(approvalService.getApproval(0))
+                .willThrow(new DomainException(ErrorCode.INVALID_INPUT, "approvalId must be 1 or greater"));
+
+        mockMvc.perform(get("/api/approvals/12"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(12))
+                .andExpect(jsonPath("$.gemsDelta").value(-500))
+                .andExpect(jsonPath("$.status").value("PENDING"));
+        mockMvc.perform(get("/api/approvals/99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        mockMvc.perform(get("/api/approvals/0"))
+                .andExpect(status().isBadRequest());
     }
 }

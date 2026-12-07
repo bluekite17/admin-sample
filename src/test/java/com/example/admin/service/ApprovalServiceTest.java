@@ -20,6 +20,7 @@ import com.example.admin.persistence.PlayerEntity;
 import com.example.admin.persistence.PlayerRepository;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Page;
 
 @DataJpaTest(properties = {
         "spring.datasource.url=jdbc:sqlite:target/approval-service-test.db",
@@ -217,5 +219,150 @@ class ApprovalServiceTest
         assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.requestApproval(
                 OPERATOR_ID, ApprovalType.GEMS_ADJUST, 999L, null, 0L));
         assertThat(approvalRepository.count()).isZero();
+    }
+
+    // ---- 조회 ----
+
+    private static final Instant T0 = Instant.parse("2026-12-01T09:00:00.000Z");
+
+    /** 요청 시각을 정해 저장하고 저장된 요청(번호 포함)을 돌려준다. */
+    private ApprovalRequest saved(ApprovalRequest request)
+    {
+        return approvalRepository.saveAndFlush(ApprovalRequestEntity.from(request)).toDomain();
+    }
+
+    private static ApprovalRequest gemsAt(Instant at, long delta)
+    {
+        return ApprovalRequest.gemsAdjust(OPERATOR_ID, 7, delta, at);
+    }
+
+    @Test
+    @DisplayName("목록은 최근 요청이 먼저 나온다")
+    void listIsNewestFirst()
+    {
+        saved(gemsAt(T0.plusSeconds(10), 1));
+        saved(gemsAt(T0.plusSeconds(30), 3));
+        saved(gemsAt(T0.plusSeconds(20), 2));
+
+        Page<ApprovalView> result = approvalService.getApprovals(null, 0, 20);
+
+        assertThat(result.getContent()).extracting(view -> view.request().gemsDelta()).containsExactly(3L, 2L, 1L);
+        assertThat(result.getTotalElements()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("요청 시각이 같으면 나중에 만들어진 요청이 먼저 나온다")
+    void sameTimeKeepsNewestIdFirst()
+    {
+        saved(gemsAt(T0, 1));
+        saved(gemsAt(T0, 2));
+        saved(gemsAt(T0, 3));
+
+        assertThat(approvalService.getApprovals(null, 0, 20).getContent())
+                .extracting(view -> view.request().gemsDelta()).containsExactly(3L, 2L, 1L);
+    }
+
+    @Test
+    @DisplayName("상태를 주면 그 상태의 요청만 나오고, 주지 않으면 모두 나온다")
+    void filtersByStatus()
+    {
+        saved(gemsAt(T0, 1));
+        saved(gemsAt(T0.plusSeconds(1), 2).approve(4, T0.plusSeconds(5)));
+        saved(gemsAt(T0.plusSeconds(2), 3).reject(4, "no", T0.plusSeconds(6)));
+        saved(gemsAt(T0.plusSeconds(3), 4).cancel(OPERATOR_ID, T0.plusSeconds(7)));
+        saved(gemsAt(T0.plusSeconds(4), 5));
+
+        assertThat(approvalService.getApprovals(ApprovalStatus.PENDING, 0, 20).getContent())
+                .extracting(view -> view.request().gemsDelta()).containsExactly(5L, 1L);
+        assertThat(approvalService.getApprovals(ApprovalStatus.APPROVED, 0, 20).getContent())
+                .extracting(view -> view.request().gemsDelta()).containsExactly(2L);
+        assertThat(approvalService.getApprovals(ApprovalStatus.REJECTED, 0, 20).getContent())
+                .extracting(view -> view.request().gemsDelta()).containsExactly(3L);
+        assertThat(approvalService.getApprovals(ApprovalStatus.CANCELLED, 0, 20).getContent())
+                .extracting(view -> view.request().gemsDelta()).containsExactly(4L);
+        assertThat(approvalService.getApprovals(null, 0, 20).getTotalElements()).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("페이지로 나누면 순서가 이어지고 겹치거나 빠지는 것이 없다")
+    void paging()
+    {
+        for (int i = 1; i <= 5; i++)
+        {
+            saved(gemsAt(T0.plusSeconds(i), i));
+        }
+
+        Page<ApprovalView> first = approvalService.getApprovals(null, 0, 2);
+        Page<ApprovalView> second = approvalService.getApprovals(null, 1, 2);
+        Page<ApprovalView> third = approvalService.getApprovals(null, 2, 2);
+
+        assertThat(first.getTotalPages()).isEqualTo(3);
+        assertThat(List.of(first, second, third).stream().flatMap(page -> page.getContent().stream())
+                .map(view -> view.request().gemsDelta()).toList()).containsExactly(5L, 4L, 3L, 2L, 1L);
+    }
+
+    @Test
+    @DisplayName("요청이 없거나 범위를 넘는 페이지는 오류가 아니라 빈 목록이다")
+    void emptyPages()
+    {
+        assertThat(approvalService.getApprovals(null, 0, 20).getContent()).isEmpty();
+        assertThat(approvalService.getApprovals(null, 0, 20).getTotalPages()).isZero();
+
+        saved(gemsAt(T0, 1));
+        assertThat(approvalService.getApprovals(null, 5, 20).getContent()).isEmpty();
+        assertThat(approvalService.getApprovals(ApprovalStatus.APPROVED, 0, 20).getContent()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("잘못된 페이지 값은 400이다")
+    void invalidPaging()
+    {
+        assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.getApprovals(null, -1, 20));
+        assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.getApprovals(null, 0, 0));
+        assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.getApprovals(null, 0, 101));
+    }
+
+    @Test
+    @DisplayName("목록의 각 요청에 요청자와 처리자의 로그인 ID가 붙고, 없는 운영자는 null이다")
+    void listAttachesLoginIds()
+    {
+        operatorRepository.save(OperatorEntity.from(new Operator(4, "supervisor01", "hash", OperatorLevel.SUPERVISOR)));
+        saved(gemsAt(T0, 1));
+        saved(gemsAt(T0.plusSeconds(1), 2).approve(4, T0.plusSeconds(5)));
+        saved(gemsAt(T0.plusSeconds(2), 3).reject(99, null, T0.plusSeconds(6)));
+
+        List<ApprovalView> views = approvalService.getApprovals(null, 0, 20).getContent();
+
+        // 최근 순: 거절(처리자 99는 없음), 승인(처리자 supervisor01), 처리 전
+        assertThat(views).extracting(ApprovalView::requestedByLoginId)
+                .containsExactly("operator01", "operator01", "operator01");
+        assertThat(views).extracting(ApprovalView::decidedByLoginId)
+                .containsExactly(null, "supervisor01", null);
+    }
+
+    @Test
+    @DisplayName("상세 조회는 요청 내용과 처리 결과, 로그인 ID를 돌려준다")
+    void detail()
+    {
+        operatorRepository.save(OperatorEntity.from(new Operator(4, "supervisor01", "hash", OperatorLevel.SUPERVISOR)));
+        ApprovalRequest rejected = saved(ApprovalRequest.statusChange(OPERATOR_ID, 7, PlayerStatus.LOCKED, T0)
+                .reject(4, "재확인 필요", T0.plusSeconds(60)));
+
+        ApprovalView view = approvalService.getApproval(rejected.id());
+
+        assertThat(view.request()).isEqualTo(rejected);
+        assertThat(view.request().status()).isEqualTo(ApprovalStatus.REJECTED);
+        assertThat(view.request().reason()).isEqualTo("재확인 필요");
+        assertThat(view.requestedByLoginId()).isEqualTo("operator01");
+        assertThat(view.decidedByLoginId()).isEqualTo("supervisor01");
+    }
+
+    @Test
+    @DisplayName("없는 요청은 404이고, ID가 1보다 작으면 400이다")
+    void detailErrors()
+    {
+        assertDomainError(ErrorCode.NOT_FOUND, () -> approvalService.getApproval(999));
+        assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.getApproval(0));
+        assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.getApproval(-1));
     }
 }
