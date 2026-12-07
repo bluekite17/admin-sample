@@ -172,4 +172,47 @@ class PlayerTest
         assertInvalidInput(() -> original.withNickname(" ", LATER));
         assertInvalidInput(() -> original.withNickname("a".repeat(21), LATER));
     }
+
+    @Test
+    @DisplayName("상태만 바꾸면 수정 시각이 갱신되고 나머지는 그대로이다")
+    void withStatusChangesOnlyStatus()
+    {
+        Player updated = player("hero").withStatus(PlayerStatus.LOCKED, LATER);
+
+        assertThat(updated.status()).isEqualTo(PlayerStatus.LOCKED);
+        assertThat(updated.updatedAt()).isEqualTo(LATER);
+        assertThat(updated.nickname()).isEqualTo("hero");
+        assertThat(updated.gems()).isEqualTo(100);
+        assertThat(updated.createdAt()).isEqualTo(CREATED);
+    }
+
+    @Test
+    @DisplayName("재화를 늘리거나 줄이면 수정 시각이 갱신되고 나머지는 그대로이다")
+    void withGemsAdjusted()
+    {
+        Player increased = player("hero").withGemsAdjusted(50, LATER);
+        Player decreased = player("hero").withGemsAdjusted(-30, LATER);
+
+        assertThat(increased.gems()).isEqualTo(150);
+        assertThat(decreased.gems()).isEqualTo(70);
+        assertThat(decreased.updatedAt()).isEqualTo(LATER);
+        assertThat(decreased.status()).isEqualTo(PlayerStatus.ACTIVE);
+    }
+
+    @Test
+    @DisplayName("재화를 정확히 0까지 줄일 수 있지만 음수가 되면 거부한다")
+    void gemsCannotGoNegative()
+    {
+        assertThat(player("hero").withGemsAdjusted(-100, LATER).gems()).isZero();
+        assertInvalidInput(() -> player("hero").withGemsAdjusted(-101, LATER));
+    }
+
+    @Test
+    @DisplayName("재화가 long 범위를 넘으면 거부한다")
+    void gemsOverflowIsRejected()
+    {
+        Player rich = new Player(1, "hero", PlayerStatus.ACTIVE, Long.MAX_VALUE, CREATED, CREATED);
+
+        assertInvalidInput(() -> rich.withGemsAdjusted(1, LATER));
+    }
 }

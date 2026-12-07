@@ -52,6 +52,18 @@ public record ApprovalRequest(
         reason = validReason(status, reason);
     }
 
+    /**
+     * 종류와 변경 내용을 그대로 받아 만드는 새 요청. API 요청 본문처럼 종류가 정해지기 전에 값이 들어올 때 쓴다.
+     * 종류에 맞지 않는 변경 내용이면 INVALID_INPUT이다.
+     */
+    public static ApprovalRequest create(
+            long requestedBy, ApprovalType type, long targetPlayerId,
+            PlayerStatus newStatus, Long gemsDelta, Instant now)
+    {
+        return new ApprovalRequest(null, type, targetPlayerId, requestedBy,
+                newStatus, gemsDelta, ApprovalStatus.PENDING, now, null, null, null);
+    }
+
     /** 플레이어 상태를 바꿔 달라는 새 요청. */
     public static ApprovalRequest statusChange(
             long requestedBy, long targetPlayerId, PlayerStatus newStatus, Instant now)

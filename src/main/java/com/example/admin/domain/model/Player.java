@@ -44,6 +44,34 @@ public record Player(
         return new Player(id, newNickname, status, gems, createdAt, now);
     }
 
+    /** 상태만 바꾼 새 Player를 반환한다. 승인된 상태 변경을 적용할 때 쓴다. */
+    public Player withStatus(PlayerStatus newStatus, Instant now)
+    {
+        return new Player(id, nickname, newStatus, gems, createdAt, now);
+    }
+
+    /**
+     * 재화를 증감한 새 Player를 반환한다. 승인된 재화 증감을 적용할 때 쓴다.
+     * 결과가 음수가 되거나 long 범위를 넘으면 INVALID_INPUT이다.
+     */
+    public Player withGemsAdjusted(long delta, Instant now)
+    {
+        long adjusted;
+        try
+        {
+            adjusted = Math.addExact(gems, delta);
+        }
+        catch (ArithmeticException e)
+        {
+            throw new DomainException(ErrorCode.INVALID_INPUT, "gems adjustment is out of range");
+        }
+        if (adjusted < 0)
+        {
+            throw new DomainException(ErrorCode.INVALID_INPUT, "gems must not become negative");
+        }
+        return new Player(id, nickname, status, adjusted, createdAt, now);
+    }
+
     private static String validNickname(String value)
     {
         String stripped = Preconditions.notBlank(value, "nickname").strip();

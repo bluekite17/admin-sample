@@ -66,6 +66,7 @@ public class SecurityConfig
                         .requestMatchers(HttpMethod.GET, "/api/players/*/audit-logs").access(requires(ApiGroup.AUDIT_LOG_READ))
                         .requestMatchers(HttpMethod.GET, "/api/players", "/api/players/*").access(requires(ApiGroup.PLAYER_READ))
                         .requestMatchers(HttpMethod.PUT, "/api/players/*").access(requires(ApiGroup.PLAYER_UPDATE))
+                        .requestMatchers(HttpMethod.POST, "/api/approvals").access(requires(ApiGroup.APPROVAL_REQUEST))
                         // 위 규칙에 없는 /api 경로는 모두 거부한다. 새 API를 만들 때 규칙을 빠뜨려도 열려 버리지 않고
                         // 막혀서 바로 드러나게 하려는 것이다(기본 거부).
                         .requestMatchers("/api/**").denyAll()
