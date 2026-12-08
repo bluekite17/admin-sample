@@ -245,9 +245,9 @@ class ApprovalApiIntegrationTest
     {
         String token = login("supervisor01");
         for (MockHttpServletRequestBuilder request : new MockHttpServletRequestBuilder[] {
-                post("/api/approvals/1/reject"), post("/api/approvals/1/cancel"),
-                post("/api/approvals/1"), delete("/api/approvals/1"), put("/api/approvals/1"),
-                get("/api/approvals/1/approve"), put("/api/approvals/1/approve")})
+                post("/api/approvals/1"), post("/api/approvals/1/other"), delete("/api/approvals/1"), put("/api/approvals/1"),
+                get("/api/approvals/1/approve"), put("/api/approvals/1/approve"),
+                get("/api/approvals/1/reject"), delete("/api/approvals/1/cancel")})
         {
             assertThat(mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                     .andReturn().getResponse().getStatus()).isEqualTo(403);
@@ -484,5 +484,142 @@ class ApprovalApiIntegrationTest
         mockMvc.perform(post("/api/approvals/abc/approve")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + login("supervisor01")))
                 .andExpect(status().isBadRequest());
+    }
+
+    // ---- 거절과 취소 ----
+
+    private MockHttpServletRequestBuilder reject(String loginId, long id, String body) throws Exception
+    {
+        MockHttpServletRequestBuilder request = post("/api/approvals/" + id + "/reject")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + login(loginId));
+        return body == null ? request : request.contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    private MockHttpServletRequestBuilder cancel(String loginId, long id) throws Exception
+    {
+        return post("/api/approvals/" + id + "/cancel")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + login(loginId));
+    }
+
+    @Test
+    @DisplayName("SUPERVISOR가 사유와 함께 거절하면 REJECTED가 되고 플레이어와 이력은 바뀌지 않는다")
+    void supervisorRejects() throws Exception
+    {
+        long id = createAs("operator01", "{\"type\":\"GEMS_ADJUST\",\"targetPlayerId\":7,\"gemsDelta\":-200}");
+
+        mockMvc.perform(reject("supervisor01", id, "{\"reason\":\"재확인 필요\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"))
+                .andExpect(jsonPath("$.reason").value("재확인 필요"))
+                .andExpect(jsonPath("$.decidedByLoginId").value("supervisor01"));
+
+        assertThat(playerRepository.findById(7L).orElseThrow().toDomain().gems()).isEqualTo(500);
+        assertThat(auditLogRepository.count()).isZero();
+        mockMvc.perform(read("operator01", "/api/approvals?status=REJECTED")).andExpect(jsonPath("$.totalElements").value(1));
+        mockMvc.perform(read("operator01", "/api/approvals/" + id)).andExpect(jsonPath("$.reason").value("재확인 필요"));
+    }
+
+    @Test
+    @DisplayName("본문 없이도 거절할 수 있고, 거절된 요청은 승인도 다시 거절도 할 수 없다")
+    void rejectWithoutBodyThenFinal() throws Exception
+    {
+        long id = createAs("operator01", LOCK_PLAYER_7);
+
+        mockMvc.perform(reject("supervisor01", id, null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"))
+                .andExpect(jsonPath("$.reason").doesNotExist());
+        mockMvc.perform(approve("supervisor01", id)).andExpect(status().isConflict());
+        mockMvc.perform(reject("supervisor01", id, "{}")).andExpect(status().isConflict());
+
+        assertThat(playerRepository.findById(7L).orElseThrow().toDomain().status()).isEqualTo(PlayerStatus.ACTIVE);
+    }
+
+    @Test
+    @DisplayName("거절 본문이 잘못되면 400이고 요청은 PENDING으로 남는다")
+    void rejectInvalidBody() throws Exception
+    {
+        long id = createAs("operator01", LOCK_PLAYER_7);
+
+        mockMvc.perform(reject("supervisor01", id, "{\"reason\":\"" + "가".repeat(201) + "\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(reject("supervisor01", id, "{\"reason\":\"x\",\"status\":\"APPROVED\"}"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(approvalRepository.findById(id).orElseThrow().toDomain().status()).isEqualTo(ApprovalStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("OPERATOR와 VIEWER는 거절할 수 없다(403)")
+    void onlySupervisorCanReject() throws Exception
+    {
+        long id = createAs("operator01", LOCK_PLAYER_7);
+
+        for (String loginId : new String[] {"operator01", "viewer01"})
+        {
+            mockMvc.perform(reject(loginId, id, null))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.requiredGroup").value("APPROVAL_DECIDE"));
+        }
+        mockMvc.perform(post("/api/approvals/" + id + "/reject")).andExpect(status().isUnauthorized());
+        assertThat(approvalRepository.findById(id).orElseThrow().toDomain().status()).isEqualTo(ApprovalStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("요청한 본인은 취소할 수 있고 취소한 요청은 승인할 수 없다")
+    void requesterCancels() throws Exception
+    {
+        long id = createAs("operator01", "{\"type\":\"GEMS_ADJUST\",\"targetPlayerId\":7,\"gemsDelta\":-200}");
+
+        mockMvc.perform(cancel("operator01", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.decidedBy").value(3))
+                .andExpect(jsonPath("$.decidedByLoginId").value("operator01"));
+        mockMvc.perform(approve("supervisor01", id)).andExpect(status().isConflict());
+
+        assertThat(playerRepository.findById(7L).orElseThrow().toDomain().gems()).isEqualTo(500);
+        assertThat(auditLogRepository.count()).isZero();
+        mockMvc.perform(read("operator01", "/api/approvals?status=CANCELLED")).andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
+    @DisplayName("다른 운영자는 SUPERVISOR여도 남의 요청을 취소할 수 없다(403)")
+    void othersCannotCancel() throws Exception
+    {
+        long id = createAs("operator01", LOCK_PLAYER_7);
+
+        mockMvc.perform(cancel("supervisor01", id))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"))
+                .andExpect(jsonPath("$.requiredGroup").doesNotExist());
+
+        assertThat(approvalRepository.findById(id).orElseThrow().toDomain().status()).isEqualTo(ApprovalStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("승인된 요청은 본인도 취소할 수 없고(409), VIEWER는 취소 자체를 할 수 없고, 로그인하지 않으면 401이다")
+    void cancelRestrictions() throws Exception
+    {
+        long id = createAs("operator01", LOCK_PLAYER_7);
+        mockMvc.perform(approve("supervisor01", id)).andExpect(status().isOk());
+
+        mockMvc.perform(cancel("operator01", id)).andExpect(status().isConflict());
+        mockMvc.perform(cancel("viewer01", id))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.requiredGroup").value("APPROVAL_REQUEST"));
+        mockMvc.perform(post("/api/approvals/" + id + "/cancel")).andExpect(status().isUnauthorized());
+
+        assertThat(approvalRepository.findById(id).orElseThrow().toDomain().status()).isEqualTo(ApprovalStatus.APPROVED);
+    }
+
+    @Test
+    @DisplayName("거절과 취소에서도 없는 요청은 404, ID가 잘못되면 400이다")
+    void rejectAndCancelNotFound() throws Exception
+    {
+        mockMvc.perform(reject("supervisor01", 9999, null)).andExpect(status().isNotFound());
+        mockMvc.perform(cancel("operator01", 9999)).andExpect(status().isNotFound());
+        mockMvc.perform(reject("supervisor01", 0, null)).andExpect(status().isBadRequest());
+        mockMvc.perform(cancel("operator01", 0)).andExpect(status().isBadRequest());
     }
 }

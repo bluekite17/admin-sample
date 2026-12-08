@@ -78,4 +78,32 @@ public class ApprovalController
     {
         return ApprovalResponse.from(approvalService.approve(principal.operatorId(), approvalId));
     }
+
+    /**
+     * 승인 요청을 거절한다. 본문은 선택이고 거절 사유(reason)만 담을 수 있다. 거절된 요청을 200으로 돌려준다.
+     * SUPERVISOR만 쓸 수 있다(APPROVAL_DECIDE 그룹, SecurityConfig). 플레이어는 바뀌지 않는다.
+     * 이미 처리된 요청은 409이다.
+     */
+    @PostMapping("/{approvalId}/reject")
+    public ApprovalResponse reject(
+            @AuthenticationPrincipal OperatorPrincipal principal,
+            @PathVariable long approvalId,
+            @RequestBody(required = false) RejectApprovalRequest request)
+    {
+        String reason = request == null ? null : request.reason();
+        return ApprovalResponse.from(approvalService.reject(principal.operatorId(), approvalId, reason));
+    }
+
+    /**
+     * 승인 요청을 취소한다. 본문은 없다. 취소된 요청을 200으로 돌려준다.
+     * 요청을 만든 본인만 취소할 수 있다(다른 운영자는 403). 요청할 수 있는 그룹이면 누구나 이 API에 들어올 수 있고
+     * (APPROVAL_REQUEST 그룹, SecurityConfig), 본인인지는 서비스가 확인한다. 이미 처리된 요청은 409이다.
+     */
+    @PostMapping("/{approvalId}/cancel")
+    public ApprovalResponse cancel(
+            @AuthenticationPrincipal OperatorPrincipal principal,
+            @PathVariable long approvalId)
+    {
+        return ApprovalResponse.from(approvalService.cancel(principal.operatorId(), approvalId));
+    }
 }

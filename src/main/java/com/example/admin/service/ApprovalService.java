@@ -138,6 +138,46 @@ public class ApprovalService
         return toView(approved);
     }
 
+    /**
+     * 승인 요청을 거절한다. 플레이어는 바뀌지 않고 변경 이력도 남지 않는다(변경이 일어나지 않았기 때문이다).
+     * 사유는 선택이고, 비어 있으면 없는 것으로 본다. 이미 처리된 요청은 CONFLICT이다.
+     * 검사 순서는 요청 ID 형식(400), 요청 존재(404), 요청 상태(409), 사유 규칙(400)이다.
+     * 같은 요청을 동시에 처리하면 낙관적 잠금으로 먼저 끝낸 쪽만 반영되고 나머지는 409로 실패한다.
+     *
+     * @param operatorId 거절하는 운영자. 토큰으로 확인된 로그인 사용자이다.
+     * @param reason 거절 사유(선택, 200자 이내)
+     */
+    @Transactional
+    public ApprovalView reject(long operatorId, long approvalId, String reason)
+    {
+        ApprovalRequestEntity entity = loadEntity(approvalId);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        return decide(entity, entity.toDomain().reject(operatorId, reason, now));
+    }
+
+    /**
+     * 승인 요청을 취소한다. 요청한 본인만 할 수 있고(다른 운영자는 ACCESS_DENIED), 처리 전(PENDING)의 요청만
+     * 취소할 수 있다(이미 처리된 요청은 CONFLICT). 플레이어는 바뀌지 않고 변경 이력도 남지 않는다.
+     * 남의 요청이 이미 끝났는지는 알려 주지 않도록 본인 여부를 먼저 확인한다.
+     *
+     * @param operatorId 취소하는 운영자. 토큰으로 확인된 로그인 사용자이다.
+     */
+    @Transactional
+    public ApprovalView cancel(long operatorId, long approvalId)
+    {
+        ApprovalRequestEntity entity = loadEntity(approvalId);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        return decide(entity, entity.toDomain().cancel(operatorId, now));
+    }
+
+    /** 처리 결과를 저장한다. 바로 내보내서, 같은 요청을 다른 운영자가 먼저 처리했다면 여기서 실패한다. */
+    private ApprovalView decide(ApprovalRequestEntity entity, ApprovalRequest decided)
+    {
+        entity.updateFrom(decided);
+        approvalRepository.saveAndFlush(entity);
+        return toView(decided);
+    }
+
     /** 승인된 변경을 적용한 플레이어. 지금 상태에서 적용할 수 없으면 CONFLICT이다. */
     private static Player applyChange(ApprovalRequest request, Player target, Instant now)
     {

@@ -541,3 +541,76 @@ Authorization: Bearer {{accessToken}}
 
 ### 9-9. 토큰 없이 승인 -> 401
 POST {{baseUrl}}/api/approvals/2/approve
+
+### 10. 승인 요청 거절과 취소 -----------------------------------
+### ※ 거절(reject)은 SUPERVISOR만, 취소(cancel)는 요청을 만든 본인만 할 수 있다.
+### ※ 둘 다 플레이어를 바꾸지 않고 변경 이력도 남기지 않는다. 처리된 요청은 다시 처리할 수 없다(409).
+### ※ 먼저 OPERATOR(1-2)로 7번에서 요청을 만든다. 아래 ID는 만든 요청의 ID로 바꾼다.
+
+### 10-1. 사유와 함께 거절 (SUPERVISOR, 먼저 1-3 로그인) -> 200, status=REJECTED
+POST {{baseUrl}}/api/approvals/1/reject
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "reason": "재확인이 필요함"
+}
+
+> {%
+    client.test("거절 성공 (200)", function () {
+        client.assert(response.status === 200, "Expected 200 but got " + response.status);
+        client.assert(response.body.status === "REJECTED", "status should be REJECTED");
+    });
+%}
+
+### 10-2. 사유 없이 거절 (본문 생략 가능) -> 200
+POST {{baseUrl}}/api/approvals/2/reject
+Authorization: Bearer {{accessToken}}
+
+### 10-3. 사유가 너무 김 (200자 초과는 400) 또는 정의되지 않은 필드 -> 400
+POST {{baseUrl}}/api/approvals/3/reject
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "reason": "x",
+  "status": "APPROVED"
+}
+
+### 10-4. 이미 거절된 요청을 승인 또는 다시 거절 -> 409
+POST {{baseUrl}}/api/approvals/1/approve
+Authorization: Bearer {{accessToken}}
+
+### 10-5. OPERATOR로 거절 시도 (먼저 1-2 로그인) -> 403
+POST {{baseUrl}}/api/approvals/3/reject
+Authorization: Bearer {{accessToken}}
+
+### 10-6. 요청을 만든 본인이 취소 (OPERATOR, 먼저 1-2 로그인) -> 200, status=CANCELLED
+POST {{baseUrl}}/api/approvals/3/cancel
+Authorization: Bearer {{accessToken}}
+
+> {%
+    client.test("취소 성공 (200)", function () {
+        client.assert(response.status === 200, "Expected 200 but got " + response.status);
+        client.assert(response.body.status === "CANCELLED", "status should be CANCELLED");
+    });
+%}
+
+### 10-7. 취소한 요청을 다시 취소 -> 409
+POST {{baseUrl}}/api/approvals/3/cancel
+Authorization: Bearer {{accessToken}}
+
+### 10-8. 남이 만든 요청을 취소 (SUPERVISOR로 OPERATOR의 요청, 먼저 1-3 로그인) -> 403
+POST {{baseUrl}}/api/approvals/4/cancel
+Authorization: Bearer {{accessToken}}
+
+### 10-9. VIEWER로 취소 (먼저 1-1 로그인) -> 403
+POST {{baseUrl}}/api/approvals/4/cancel
+Authorization: Bearer {{accessToken}}
+
+### 10-10. 없는 요청 취소 -> 404
+POST {{baseUrl}}/api/approvals/9999/cancel
+Authorization: Bearer {{accessToken}}
+
+### 10-11. 토큰 없이 취소 -> 401
+POST {{baseUrl}}/api/approvals/4/cancel

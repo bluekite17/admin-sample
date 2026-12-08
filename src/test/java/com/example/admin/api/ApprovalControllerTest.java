@@ -313,4 +313,127 @@ class ApprovalControllerTest
                 .andExpect(jsonPath("$.requiredGroup").value("APPROVAL_DECIDE"));
         verifyNoInteractions(approvalService);
     }
+
+    // ---- 거절과 취소 ----
+
+    private static ApprovalView decided(ApprovalStatus status, long decidedBy, String reason)
+    {
+        ApprovalRequest request = new ApprovalRequest(12L, ApprovalType.GEMS_ADJUST, 7, 3, null, -500L,
+                status, T0, decidedBy, T0.plusSeconds(60), reason);
+        return new ApprovalView(request, "operator01", decidedBy == 3 ? "operator01" : "supervisor01");
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.SUPERVISOR, operatorId = 4)
+    @DisplayName("거절하면 사유와 함께 처리된 요청을 200으로 응답하고, 거절한 운영자는 로그인한 사용자이다")
+    void rejects() throws Exception
+    {
+        given(approvalService.reject(4, 12, "재확인 필요")).willReturn(decided(ApprovalStatus.REJECTED, 4, "재확인 필요"));
+
+        mockMvc.perform(post("/api/approvals/12/reject").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"재확인 필요\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"))
+                .andExpect(jsonPath("$.decidedBy").value(4))
+                .andExpect(jsonPath("$.reason").value("재확인 필요"));
+        verify(approvalService).reject(4, 12, "재확인 필요");
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.SUPERVISOR, operatorId = 4)
+    @DisplayName("본문이 없거나 비어 있으면 사유 없이 거절한다")
+    void rejectsWithoutBody() throws Exception
+    {
+        given(approvalService.reject(eq(4L), eq(12L), isNull())).willReturn(decided(ApprovalStatus.REJECTED, 4, null));
+
+        mockMvc.perform(post("/api/approvals/12/reject")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.reason").doesNotExist());
+        mockMvc.perform(post("/api/approvals/12/reject").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isOk());
+        verify(approvalService, org.mockito.Mockito.times(2)).reject(eq(4L), eq(12L), isNull());
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.SUPERVISOR, operatorId = 4)
+    @DisplayName("거절 본문에 정의되지 않은 필드나 잘못된 형식이 있으면 400이고 서비스를 부르지 않는다")
+    void rejectInvalidBody() throws Exception
+    {
+        mockMvc.perform(post("/api/approvals/12/reject").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"x\",\"status\":\"APPROVED\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        mockMvc.perform(post("/api/approvals/12/reject").contentType(MediaType.APPLICATION_JSON).content("{bad"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/approvals/abc/reject")).andExpect(status().isBadRequest());
+        verifyNoInteractions(approvalService);
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.SUPERVISOR, operatorId = 4)
+    @DisplayName("거절에서 서비스가 던진 409, 404, 400을 그대로 응답한다")
+    void rejectErrors() throws Exception
+    {
+        given(approvalService.reject(eq(4L), eq(13L), any()))
+                .willThrow(new DomainException(ErrorCode.CONFLICT, "Approval request is already APPROVED"));
+        given(approvalService.reject(eq(4L), eq(99L), any()))
+                .willThrow(new DomainException(ErrorCode.NOT_FOUND, "Approval request not found: id=99"));
+        given(approvalService.reject(eq(4L), eq(14L), any()))
+                .willThrow(new DomainException(ErrorCode.INVALID_INPUT, "reason must be at most 200 characters"));
+
+        mockMvc.perform(post("/api/approvals/13/reject")).andExpect(status().isConflict());
+        mockMvc.perform(post("/api/approvals/99/reject")).andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/approvals/14/reject")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("OPERATOR는 거절할 수 없고 서비스도 부르지 않는다")
+    void operatorCannotReject() throws Exception
+    {
+        mockMvc.perform(post("/api/approvals/12/reject"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.requiredGroup").value("APPROVAL_DECIDE"));
+        verifyNoInteractions(approvalService);
+    }
+
+    @Test
+    @DisplayName("취소하면 처리된 요청을 200으로 응답하고, 취소한 운영자는 로그인한 사용자이다")
+    void cancels() throws Exception
+    {
+        given(approvalService.cancel(3, 12)).willReturn(decided(ApprovalStatus.CANCELLED, 3, null));
+
+        mockMvc.perform(post("/api/approvals/12/cancel"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.decidedBy").value(3))
+                .andExpect(jsonPath("$.decidedByLoginId").value("operator01"));
+        verify(approvalService).cancel(3, 12);
+    }
+
+    @Test
+    @DisplayName("취소에서 서비스가 던진 403, 409, 404를 그대로 응답한다")
+    void cancelErrors() throws Exception
+    {
+        given(approvalService.cancel(3, 20))
+                .willThrow(new DomainException(ErrorCode.ACCESS_DENIED, "Only the requester can cancel this request"));
+        given(approvalService.cancel(3, 21))
+                .willThrow(new DomainException(ErrorCode.CONFLICT, "Approval request is already APPROVED"));
+        given(approvalService.cancel(3, 99))
+                .willThrow(new DomainException(ErrorCode.NOT_FOUND, "Approval request not found: id=99"));
+
+        mockMvc.perform(post("/api/approvals/20/cancel"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mockMvc.perform(post("/api/approvals/21/cancel")).andExpect(status().isConflict());
+        mockMvc.perform(post("/api/approvals/99/cancel")).andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/approvals/abc/cancel")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.VIEWER, operatorId = 2)
+    @DisplayName("VIEWER는 취소할 수 없다(요청 그룹이 없다)")
+    void viewerCannotCancel() throws Exception
+    {
+        mockMvc.perform(post("/api/approvals/12/cancel"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.requiredGroup").value("APPROVAL_REQUEST"));
+        verifyNoInteractions(approvalService);
+    }
 }

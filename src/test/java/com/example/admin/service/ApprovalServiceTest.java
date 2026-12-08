@@ -566,4 +566,160 @@ class ApprovalServiceTest
         assertDomainError(ErrorCode.NOT_FOUND, () -> approvalService.approve(APPROVER_ID, orphan));
         assertThat(storedRequest(orphan).status()).isEqualTo(ApprovalStatus.PENDING);
     }
+
+    // ---- 거절과 취소 ----
+
+    @Test
+    @DisplayName("거절하면 REJECTED가 되고 사유와 처리 정보가 남으며 플레이어와 이력은 바뀌지 않는다")
+    void rejects()
+    {
+        saveSupervisor();
+        Player before = storedPlayer();
+        long id = pendingGems(-50);
+
+        ApprovalView view = approvalService.reject(APPROVER_ID, id, "  재확인 필요  ");
+
+        ApprovalRequest request = storedRequest(id);
+        assertThat(request.status()).isEqualTo(ApprovalStatus.REJECTED);
+        assertThat(request.decidedBy()).isEqualTo(APPROVER_ID);
+        assertThat(request.decidedAt()).isEqualTo(FixedClockConfig.NOW);
+        assertThat(request.reason()).isEqualTo("재확인 필요");
+        assertThat(view.request()).isEqualTo(request);
+        assertThat(view.decidedByLoginId()).isEqualTo("supervisor01");
+        assertThat(storedPlayer()).isEqualTo(before);
+        assertThat(audits()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("사유가 없거나 비어 있어도 거절할 수 있다")
+    void rejectsWithoutReason()
+    {
+        long none = pendingGems(1);
+        long blank = pendingGems(2);
+
+        approvalService.reject(APPROVER_ID, none, null);
+        approvalService.reject(APPROVER_ID, blank, "   ");
+
+        assertThat(storedRequest(none).reason()).isNull();
+        assertThat(storedRequest(blank).reason()).isNull();
+        assertThat(storedRequest(none).status()).isEqualTo(ApprovalStatus.REJECTED);
+    }
+
+    @Test
+    @DisplayName("사유가 200자를 넘으면 400이고 요청은 PENDING으로 남는다")
+    void rejectReasonTooLong()
+    {
+        long id = pendingGems(1);
+
+        assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.reject(APPROVER_ID, id, "가".repeat(201)));
+
+        assertThat(storedRequest(id).status()).isEqualTo(ApprovalStatus.PENDING);
+        approvalService.reject(APPROVER_ID, id, "가".repeat(200));
+        assertThat(storedRequest(id).reason()).hasSize(200);
+    }
+
+    @Test
+    @DisplayName("이미 처리된 요청은 거절할 수 없고 처리 결과가 바뀌지 않는다")
+    void cannotRejectFinishedRequest()
+    {
+        long approved = pendingGems(10);
+        approvalService.approve(APPROVER_ID, approved);
+        long cancelled = saved(ApprovalRequest.gemsAdjust(OPERATOR_ID, 7, 10, T0).cancel(OPERATOR_ID, T0.plusSeconds(1))).id();
+
+        assertDomainError(ErrorCode.CONFLICT, () -> approvalService.reject(5, approved, "late"));
+        assertDomainError(ErrorCode.CONFLICT, () -> approvalService.reject(5, cancelled, "late"));
+
+        assertThat(storedRequest(approved).status()).isEqualTo(ApprovalStatus.APPROVED);
+        assertThat(storedRequest(approved).reason()).isNull();
+        assertThat(storedRequest(cancelled).status()).isEqualTo(ApprovalStatus.CANCELLED);
+    }
+
+    @Test
+    @DisplayName("거절된 요청은 승인할 수 없다")
+    void rejectedRequestCannotBeApproved()
+    {
+        long id = pendingGems(10);
+        approvalService.reject(APPROVER_ID, id, null);
+
+        assertDomainError(ErrorCode.CONFLICT, () -> approvalService.approve(5, id));
+
+        assertThat(storedPlayer().gems()).isEqualTo(100);
+    }
+
+    @Test
+    @DisplayName("거절은 그 요청 하나만 처리한다")
+    void rejectsOnlyThatRequest()
+    {
+        long target = pendingGems(10);
+        long other = pendingGems(20);
+
+        approvalService.reject(APPROVER_ID, target, null);
+
+        assertThat(storedRequest(other).status()).isEqualTo(ApprovalStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("요청한 본인은 취소할 수 있고 플레이어와 이력은 바뀌지 않는다")
+    void cancels()
+    {
+        Player before = storedPlayer();
+        long id = pendingStatusChange(PlayerStatus.LOCKED);
+
+        ApprovalView view = approvalService.cancel(OPERATOR_ID, id);
+
+        ApprovalRequest request = storedRequest(id);
+        assertThat(request.status()).isEqualTo(ApprovalStatus.CANCELLED);
+        assertThat(request.decidedBy()).isEqualTo(OPERATOR_ID);
+        assertThat(request.decidedAt()).isEqualTo(FixedClockConfig.NOW);
+        assertThat(request.reason()).isNull();
+        assertThat(view.decidedByLoginId()).isEqualTo("operator01");
+        assertThat(storedPlayer()).isEqualTo(before);
+        assertThat(audits()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("다른 운영자는 취소할 수 없고(403) 요청은 PENDING으로 남는다")
+    void othersCannotCancel()
+    {
+        long id = pendingGems(10);
+
+        assertDomainError(ErrorCode.ACCESS_DENIED, () -> approvalService.cancel(APPROVER_ID, id));
+
+        assertThat(storedRequest(id).status()).isEqualTo(ApprovalStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("이미 처리된 요청은 본인도 취소할 수 없고, 다른 운영자에게는 처리 여부를 알려 주지 않는다")
+    void cannotCancelFinishedRequest()
+    {
+        long id = pendingGems(10);
+        approvalService.approve(APPROVER_ID, id);
+
+        assertDomainError(ErrorCode.CONFLICT, () -> approvalService.cancel(OPERATOR_ID, id));
+        assertDomainError(ErrorCode.ACCESS_DENIED, () -> approvalService.cancel(5, id));
+
+        assertThat(storedRequest(id).status()).isEqualTo(ApprovalStatus.APPROVED);
+    }
+
+    @Test
+    @DisplayName("취소된 요청은 승인할 수 없다")
+    void cancelledRequestCannotBeApproved()
+    {
+        long id = pendingGems(10);
+        approvalService.cancel(OPERATOR_ID, id);
+
+        assertDomainError(ErrorCode.CONFLICT, () -> approvalService.approve(APPROVER_ID, id));
+
+        assertThat(storedPlayer().gems()).isEqualTo(100);
+    }
+
+    @Test
+    @DisplayName("거절과 취소에서도 없는 요청은 404, ID가 1보다 작으면 400이다")
+    void rejectAndCancelErrors()
+    {
+        assertDomainError(ErrorCode.NOT_FOUND, () -> approvalService.reject(APPROVER_ID, 999, null));
+        assertDomainError(ErrorCode.NOT_FOUND, () -> approvalService.cancel(OPERATOR_ID, 999));
+        assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.reject(APPROVER_ID, 0, null));
+        assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.cancel(OPERATOR_ID, -1));
+    }
 }
