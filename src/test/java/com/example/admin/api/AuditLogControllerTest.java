@@ -53,12 +53,14 @@ class AuditLogControllerTest
         AuditLogEntry entry = new AuditLogEntry(
                 3, 7, Instant.parse("2026-12-01T09:00:00Z"), "nickname", "SilentFox", "NightOwl");
         given(auditLogService.getAuditLogs(7L, 0, 20))
-                .willReturn(new PageImpl<>(List.of(new AuditLogView(entry, "operator01")), PageRequest.of(0, 20), 1));
+                .willReturn(new PageImpl<>(List.of(new AuditLogView(entry, "operator01", null)), PageRequest.of(0, 20), 1));
 
         mockMvc.perform(get("/api/players/7/audit-logs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].operatorId").value(3))
                 .andExpect(jsonPath("$.items[0].operatorLoginId").value("operator01"))
+                .andExpect(jsonPath("$.items[0].approvedBy").doesNotExist())
+                .andExpect(jsonPath("$.items[0].approvedByLoginId").doesNotExist())
                 .andExpect(jsonPath("$.items[0].field").value("nickname"))
                 .andExpect(jsonPath("$.items[0].beforeValue").value("SilentFox"))
                 .andExpect(jsonPath("$.items[0].afterValue").value("NightOwl"))
@@ -68,6 +70,24 @@ class AuditLogControllerTest
                 .andExpect(jsonPath("$.size").value(20))
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.totalPages").value(1));
+    }
+
+    @Test
+    @DisplayName("승인을 거친 이력은 승인한 운영자의 ID와 로그인 ID도 응답한다")
+    void returnsApprover() throws Exception
+    {
+        AuditLogEntry entry = new AuditLogEntry(
+                3, 7, Instant.parse("2026-12-01T09:00:00Z"), "gems", "100", "600", 4L);
+        given(auditLogService.getAuditLogs(7L, 0, 20)).willReturn(new PageImpl<>(
+                List.of(new AuditLogView(entry, "operator01", "supervisor01")), PageRequest.of(0, 20), 1));
+
+        mockMvc.perform(get("/api/players/7/audit-logs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].operatorId").value(3))
+                .andExpect(jsonPath("$.items[0].operatorLoginId").value("operator01"))
+                .andExpect(jsonPath("$.items[0].approvedBy").value(4))
+                .andExpect(jsonPath("$.items[0].approvedByLoginId").value("supervisor01"))
+                .andExpect(jsonPath("$.items[0].field").value("gems"));
     }
 
     @Test

@@ -13,6 +13,8 @@ import com.example.admin.domain.model.Player;
 import com.example.admin.domain.model.PlayerStatus;
 import com.example.admin.persistence.ApprovalRequestEntity;
 import com.example.admin.persistence.ApprovalRequestRepository;
+import com.example.admin.domain.model.AuditLogEntry;
+import com.example.admin.persistence.AuditLogEntity;
 import com.example.admin.persistence.AuditLogRepository;
 import com.example.admin.persistence.OperatorEntity;
 import com.example.admin.persistence.OperatorRepository;
@@ -364,5 +366,204 @@ class ApprovalServiceTest
         assertDomainError(ErrorCode.NOT_FOUND, () -> approvalService.getApproval(999));
         assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.getApproval(0));
         assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.getApproval(-1));
+    }
+
+    // ---- 승인과 적용 ----
+
+    private static final long APPROVER_ID = 4;
+
+    private void saveSupervisor()
+    {
+        operatorRepository.save(OperatorEntity.from(
+                new Operator(APPROVER_ID, "supervisor01", "hash", OperatorLevel.SUPERVISOR)));
+    }
+
+    private List<AuditLogEntry> audits()
+    {
+        entityManager.flush();
+        entityManager.clear();
+        return auditLogRepository.findAll().stream().map(AuditLogEntity::toDomain).toList();
+    }
+
+    private ApprovalRequest storedRequest(long id)
+    {
+        entityManager.flush();
+        entityManager.clear();
+        return approvalRepository.findById(id).orElseThrow().toDomain();
+    }
+
+    private long pendingStatusChange(PlayerStatus newStatus)
+    {
+        return saved(ApprovalRequest.statusChange(OPERATOR_ID, 7, newStatus, T0)).id();
+    }
+
+    private long pendingGems(long delta)
+    {
+        return saved(ApprovalRequest.gemsAdjust(OPERATOR_ID, 7, delta, T0)).id();
+    }
+
+    @Test
+    @DisplayName("상태 변경을 승인하면 플레이어가 바뀌고 요청은 APPROVED가 된다")
+    void approvesStatusChange()
+    {
+        saveSupervisor();
+        long id = pendingStatusChange(PlayerStatus.LOCKED);
+
+        ApprovalView view = approvalService.approve(APPROVER_ID, id);
+
+        Player player = storedPlayer();
+        assertThat(player.status()).isEqualTo(PlayerStatus.LOCKED);
+        assertThat(player.updatedAt()).isEqualTo(FixedClockConfig.NOW);
+        // 닉네임과 재화는 그대로이다.
+        assertThat(player.nickname()).isEqualTo("SilentFox");
+        assertThat(player.gems()).isEqualTo(100);
+
+        ApprovalRequest request = storedRequest(id);
+        assertThat(request.status()).isEqualTo(ApprovalStatus.APPROVED);
+        assertThat(request.decidedBy()).isEqualTo(APPROVER_ID);
+        assertThat(request.decidedAt()).isEqualTo(FixedClockConfig.NOW);
+        assertThat(view.request()).isEqualTo(request);
+        assertThat(view.requestedByLoginId()).isEqualTo("operator01");
+        assertThat(view.decidedByLoginId()).isEqualTo("supervisor01");
+    }
+
+    @Test
+    @DisplayName("재화 증감을 승인하면 잔액이 바뀐다")
+    void approvesGemsAdjust()
+    {
+        long increase = pendingGems(50);
+        long decrease = pendingGems(-120);
+
+        approvalService.approve(APPROVER_ID, increase);
+        assertThat(storedPlayer().gems()).isEqualTo(150);
+        approvalService.approve(APPROVER_ID, decrease);
+        assertThat(storedPlayer().gems()).isEqualTo(30);
+        assertThat(storedPlayer().status()).isEqualTo(PlayerStatus.ACTIVE);
+    }
+
+    @Test
+    @DisplayName("승인하면 요청자와 승인자를 함께 적은 변경 이력이 남는다")
+    void writesAuditEntryWithRequesterAndApprover()
+    {
+        long statusId = pendingStatusChange(PlayerStatus.LOCKED);
+        long gemsId = pendingGems(-40);
+
+        approvalService.approve(APPROVER_ID, statusId);
+        approvalService.approve(APPROVER_ID, gemsId);
+
+        assertThat(audits()).containsExactlyInAnyOrder(
+                new AuditLogEntry(OPERATOR_ID, 7, FixedClockConfig.NOW, "status", "ACTIVE", "LOCKED", APPROVER_ID),
+                new AuditLogEntry(OPERATOR_ID, 7, FixedClockConfig.NOW, "gems", "100", "60", APPROVER_ID));
+    }
+
+    @Test
+    @DisplayName("요청한 본인은 자기 요청을 승인할 수 없고 아무것도 바뀌지 않는다")
+    void cannotApproveOwnRequest()
+    {
+        Player before = storedPlayer();
+        long id = pendingGems(10);
+
+        assertDomainError(ErrorCode.CONFLICT, () -> approvalService.approve(OPERATOR_ID, id));
+
+        assertThat(storedPlayer()).isEqualTo(before);
+        assertThat(storedRequest(id).status()).isEqualTo(ApprovalStatus.PENDING);
+        assertThat(audits()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("이미 처리된 요청은 다시 승인할 수 없고 변경이 두 번 적용되지 않는다")
+    void cannotApproveTwice()
+    {
+        long id = pendingGems(10);
+        approvalService.approve(APPROVER_ID, id);
+
+        assertDomainError(ErrorCode.CONFLICT, () -> approvalService.approve(5, id));
+
+        assertThat(storedPlayer().gems()).isEqualTo(110);
+        assertThat(audits()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("거절되거나 취소된 요청은 승인할 수 없다")
+    void cannotApproveRejectedOrCancelled()
+    {
+        long rejected = saved(ApprovalRequest.gemsAdjust(OPERATOR_ID, 7, 10, T0).reject(5, null, T0.plusSeconds(1))).id();
+        long cancelled = saved(ApprovalRequest.gemsAdjust(OPERATOR_ID, 7, 10, T0).cancel(OPERATOR_ID, T0.plusSeconds(1))).id();
+
+        assertDomainError(ErrorCode.CONFLICT, () -> approvalService.approve(APPROVER_ID, rejected));
+        assertDomainError(ErrorCode.CONFLICT, () -> approvalService.approve(APPROVER_ID, cancelled));
+
+        assertThat(storedPlayer().gems()).isEqualTo(100);
+        assertThat(storedRequest(rejected).status()).isEqualTo(ApprovalStatus.REJECTED);
+    }
+
+    @Test
+    @DisplayName("요청한 뒤에 플레이어가 이미 그 상태가 되었으면 409이고 요청은 PENDING으로 남는다")
+    void statusAlreadyChangedSinceRequest()
+    {
+        long id = pendingStatusChange(PlayerStatus.LOCKED);
+        playerRepository.saveAndFlush(PlayerEntity.from(
+                new Player(7, "SilentFox", PlayerStatus.LOCKED, 100, CREATED, CREATED)));
+
+        assertDomainError(ErrorCode.CONFLICT, () -> approvalService.approve(APPROVER_ID, id));
+
+        assertThat(storedRequest(id).status()).isEqualTo(ApprovalStatus.PENDING);
+        assertThat(audits()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("요청한 뒤에 잔액이 모자라게 되었으면 409이고 잔액과 요청은 그대로이다")
+    void gemsNoLongerEnoughSinceRequest()
+    {
+        long id = pendingGems(-80);
+        playerRepository.saveAndFlush(PlayerEntity.from(
+                new Player(7, "SilentFox", PlayerStatus.ACTIVE, 50, CREATED, CREATED)));
+
+        assertDomainError(ErrorCode.CONFLICT, () -> approvalService.approve(APPROVER_ID, id));
+
+        assertThat(storedPlayer().gems()).isEqualTo(50);
+        assertThat(storedRequest(id).status()).isEqualTo(ApprovalStatus.PENDING);
+        assertThat(audits()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("같은 플레이어의 요청 여러 건은 승인한 순서대로 누적해서 적용된다")
+    void multipleRequestsAccumulate()
+    {
+        long first = pendingGems(-70);
+        long second = pendingGems(-70);
+
+        approvalService.approve(APPROVER_ID, first);
+        // 두 번째는 잔액 30에서 70을 뺄 수 없다.
+        assertDomainError(ErrorCode.CONFLICT, () -> approvalService.approve(APPROVER_ID, second));
+
+        assertThat(storedPlayer().gems()).isEqualTo(30);
+        assertThat(storedRequest(second).status()).isEqualTo(ApprovalStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("승인은 그 요청 하나만 처리하고 다른 요청은 그대로이다")
+    void approvesOnlyThatRequest()
+    {
+        long target = pendingGems(10);
+        long other = pendingGems(20);
+
+        approvalService.approve(APPROVER_ID, target);
+
+        assertThat(storedRequest(other).status()).isEqualTo(ApprovalStatus.PENDING);
+        assertThat(storedPlayer().gems()).isEqualTo(110);
+    }
+
+    @Test
+    @DisplayName("없는 요청은 404, ID가 1보다 작으면 400, 대상 플레이어가 없으면 404이다")
+    void approveErrors()
+    {
+        assertDomainError(ErrorCode.NOT_FOUND, () -> approvalService.approve(APPROVER_ID, 999));
+        assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.approve(APPROVER_ID, 0));
+        assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.approve(APPROVER_ID, -1));
+
+        long orphan = saved(ApprovalRequest.gemsAdjust(OPERATOR_ID, 888, 10, T0)).id();
+        assertDomainError(ErrorCode.NOT_FOUND, () -> approvalService.approve(APPROVER_ID, orphan));
+        assertThat(storedRequest(orphan).status()).isEqualTo(ApprovalStatus.PENDING);
     }
 }

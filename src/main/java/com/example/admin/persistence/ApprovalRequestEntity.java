@@ -13,14 +13,19 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.time.Instant;
 
 /**
  * approval_requests 테이블과 매핑되는 JPA 엔티티. 규칙 검증은 도메인 모델 {@link ApprovalRequest}가 맡고,
  * 이 클래스는 저장과 변환만 한다.
  *
- * <p>번호는 저장할 때 DB가 정한다. 새 요청(id가 null)을 저장하면 번호가 붙고, 번호가 있는 요청을 다시 저장하면
- * 같은 행이 갱신된다. 승인, 거절, 취소는 새 행을 만들지 않고 이 행의 상태와 처리 정보를 바꾼다.
+ * <p>번호는 저장할 때 DB가 정한다. 새 요청은 {@link #from}으로 만들어 저장하고, 승인, 거절, 취소는 새 행을 만들지 않고
+ * 읽어 온 행에 {@link #updateFrom}으로 상태와 처리 정보를 반영한다.
+ *
+ * <p>같은 요청을 두 운영자가 동시에 처리하면(예: 둘이 동시에 승인) 변경이 두 번 적용될 수 있다. 이를 막으려고
+ * 낙관적 잠금(버전 번호)을 쓴다. 저장할 때 읽어 온 뒤로 누가 먼저 바꿨다면 버전이 달라 저장이 실패하고,
+ * 먼저 처리한 쪽만 반영된다. 실패는 API에서 409로 응답한다.
  *
  * <p>상태(요청 상태와 새 플레이어 상태)는 플레이어 테이블과 같게 enum 선언 순서(ordinal)의 숫자로 저장한다.
  * 저장된 데이터의 뜻이 달라지므로 {@link ApprovalStatus}와 {@link PlayerStatus}의 값을 중간에 끼워 넣거나
@@ -71,6 +76,10 @@ public class ApprovalRequestEntity
     @Column(length = 800)
     private String reason;
 
+    // 낙관적 잠금용 버전. 행을 바꿀 때마다 1씩 늘어난다.
+    @Version
+    private long version;
+
     protected ApprovalRequestEntity()
     {
     }
@@ -90,6 +99,18 @@ public class ApprovalRequestEntity
         entity.decidedAt = request.decidedAt();
         entity.reason = request.reason();
         return entity;
+    }
+
+    /**
+     * 처리 결과(상태, 처리한 운영자와 시각, 사유)를 이 행에 반영한다. 요청 내용(종류, 대상, 요청자, 변경 내용,
+     * 요청 시각)은 한번 만들어지면 바뀌지 않으므로 건드리지 않는다.
+     */
+    public void updateFrom(ApprovalRequest request)
+    {
+        this.status = request.status();
+        this.decidedBy = request.decidedBy();
+        this.decidedAt = request.decidedAt();
+        this.reason = request.reason();
     }
 
     public ApprovalRequest toDomain()

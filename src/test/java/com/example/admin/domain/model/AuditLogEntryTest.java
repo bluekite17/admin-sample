@@ -56,4 +56,21 @@ class AuditLogEntryTest
         assertInvalidInput(() -> new AuditLogEntry(1, 2, NOW, "nickname", "a", null));
         assertThat(new AuditLogEntry(1, 2, NOW, "nickname", "", "").beforeValue()).isEmpty();
     }
+
+    @Test
+    @DisplayName("승인자는 선택이고, 바로 한 변경은 승인자가 없다")
+    void approverIsOptional()
+    {
+        assertThat(new AuditLogEntry(1, 2, NOW, "nickname", "a", "b").approvedBy()).isNull();
+        assertThat(new AuditLogEntry(1, 2, NOW, "gems", "1", "2", null).approvedBy()).isNull();
+        assertThat(new AuditLogEntry(1, 2, NOW, "gems", "1", "2", 4L).approvedBy()).isEqualTo(4L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, -1})
+    @DisplayName("승인자가 있으면 양수여야 한다")
+    void approverMustBePositive(long approvedBy)
+    {
+        assertInvalidInput(() -> new AuditLogEntry(1, 2, NOW, "gems", "1", "2", approvedBy));
+    }
 }

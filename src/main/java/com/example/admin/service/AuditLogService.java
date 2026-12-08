@@ -63,10 +63,14 @@ public class AuditLogService
                 .map(AuditLogEntity::toDomain);
 
         // 이 페이지에 나온 운영자만 한 번에 읽어 로그인 ID를 붙인다(이력마다 따로 읽지 않는다).
-        var ids = found.stream().map(AuditLogEntry::operatorId).distinct().toList();
+        var ids = found.stream()
+                .flatMap(entry -> java.util.stream.Stream.of(entry.operatorId(), entry.approvedBy()))
+                .filter(java.util.Objects::nonNull)
+                .distinct().toList();
         Map<Long, String> loginIds = operatorRepository.findAllById(ids).stream()
                 .map(OperatorEntity::toDomain)
                 .collect(Collectors.toMap(Operator::id, Operator::loginId));
-        return found.map(entry -> new AuditLogView(entry, loginIds.get(entry.operatorId())));
+        return found.map(entry -> new AuditLogView(entry, loginIds.get(entry.operatorId()),
+                entry.approvedBy() == null ? null : loginIds.get(entry.approvedBy())));
     }
 }

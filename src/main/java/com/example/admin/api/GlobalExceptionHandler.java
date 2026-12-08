@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
@@ -39,6 +40,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler
         HttpStatus status = statusOf(e.getErrorCode());
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, e.getMessage());
         problem.setProperty("code", e.getErrorCode().name());
+        return problem;
+    }
+
+    /**
+     * 같은 데이터를 다른 요청이 먼저 바꾼 경우(낙관적 잠금 실패). 예를 들어 두 운영자가 같은 승인 요청을
+     * 동시에 처리하면 먼저 끝낸 쪽만 반영되고 나머지는 여기로 온다. 다시 조회해서 확인하라는 뜻으로 409로 응답한다.
+     * 내부 예외 메시지(테이블, 번호 등)는 응답에 싣지 않는다.
+     */
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    public ProblemDetail handleStale(ObjectOptimisticLockingFailureException e)
+    {
+        log.warn("Concurrent modification rejected: entity={}", e.getPersistentClassName());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, "The data was changed by another request. Please check the latest state and try again.");
+        problem.setProperty("code", ErrorCode.CONFLICT.name());
         return problem;
     }
 

@@ -93,6 +93,13 @@ class GlobalExceptionHandlerTest
             throw new DomainException(ErrorCode.CONFLICT, "Approval request is already APPROVED");
         }
 
+        @GetMapping("/stale")
+        String stale()
+        {
+            throw new org.springframework.orm.ObjectOptimisticLockingFailureException(
+                    "com.example.admin.persistence.ApprovalRequestEntity", 7L);
+        }
+
         @GetMapping("/boom")
         String boom()
         {
@@ -170,6 +177,17 @@ class GlobalExceptionHandlerTest
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.code").value("CONFLICT"))
                 .andExpect(jsonPath("$.detail").value("Approval request is already APPROVED"));
+    }
+
+    @Test
+    @DisplayName("다른 요청이 먼저 바꾼 데이터(낙관적 잠금 실패)는 409와 CONFLICT로 응답하고 내부 정보는 내보내지 않는다")
+    void staleDataIsConflict() throws Exception
+    {
+        mockMvc.perform(get("/test/stale"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.code").value("CONFLICT"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("ApprovalRequestEntity"))));
     }
 
     @Test

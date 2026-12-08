@@ -148,6 +148,26 @@ class AuditLogServiceTest
     }
 
     @Test
+    @DisplayName("승인을 거친 이력에는 승인한 운영자의 로그인 ID도 붙고, 바로 수정한 이력은 null이다")
+    void approverLoginIdIsAttached()
+    {
+        auditLogRepository.saveAndFlush(AuditLogEntity.from(
+                new AuditLogEntry(3, 7, T0.plusSeconds(1), "nickname", "a", "b")));
+        auditLogRepository.saveAndFlush(AuditLogEntity.from(
+                new AuditLogEntry(3, 7, T0.plusSeconds(2), "gems", "100", "200", 4L)));
+        auditLogRepository.saveAndFlush(AuditLogEntity.from(
+                new AuditLogEntry(3, 7, T0.plusSeconds(3), "status", "ACTIVE", "LOCKED", 99L)));
+
+        List<AuditLogView> views = auditLogService.getAuditLogs(7, 0, 20).getContent();
+
+        // 최근 순: 승인자 99는 지금은 없음, 승인자 supervisor01, 바로 수정
+        assertThat(views).extracting(view -> view.entry().approvedBy()).containsExactly(99L, 4L, null);
+        assertThat(views).extracting(AuditLogView::approvedByLoginId).containsExactly(null, "supervisor01", null);
+        assertThat(views).extracting(AuditLogView::operatorLoginId)
+                .containsExactly("operator01", "operator01", "operator01");
+    }
+
+    @Test
     @DisplayName("수정한 운영자가 지금은 없으면 로그인 ID는 null이고 이력은 그대로 나온다")
     void missingOperatorHasNullLoginId()
     {

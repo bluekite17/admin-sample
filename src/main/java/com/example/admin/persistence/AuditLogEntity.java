@@ -26,6 +26,9 @@ public class AuditLogEntity
     @Column(nullable = false)
     private long targetPlayerId;
 
+    // 승인을 거친 변경에서만 값이 있다. 바로 수정한 변경은 비어 있다.
+    private Long approvedBy;
+
     @Column(nullable = false)
     private Instant changedAt;
 
@@ -46,6 +49,7 @@ public class AuditLogEntity
     {
         AuditLogEntity entity = new AuditLogEntity();
         entity.operatorId = entry.operatorId();
+        entity.approvedBy = entry.approvedBy();
         entity.targetPlayerId = entry.targetPlayerId();
         entity.changedAt = entry.changedAt();
         entity.field = entry.field();
@@ -56,7 +60,7 @@ public class AuditLogEntity
 
     public AuditLogEntry toDomain()
     {
-        return new AuditLogEntry(operatorId, targetPlayerId, changedAt, field, beforeValue, afterValue);
+        return new AuditLogEntry(operatorId, targetPlayerId, changedAt, field, beforeValue, afterValue, approvedBy);
     }
 
     public Long getId()

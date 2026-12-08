@@ -8,8 +8,11 @@ import com.example.admin.domain.model.ApprovalType;
 import com.example.admin.domain.model.Operator;
 import com.example.admin.domain.model.Player;
 import com.example.admin.domain.model.PlayerStatus;
+import com.example.admin.domain.model.AuditLogEntry;
 import com.example.admin.persistence.ApprovalRequestEntity;
 import com.example.admin.persistence.ApprovalRequestRepository;
+import com.example.admin.persistence.AuditLogEntity;
+import com.example.admin.persistence.AuditLogRepository;
 import com.example.admin.persistence.OperatorEntity;
 import com.example.admin.persistence.OperatorRepository;
 import com.example.admin.persistence.PlayerEntity;
@@ -41,15 +44,17 @@ public class ApprovalService
 
     private final ApprovalRequestRepository approvalRepository;
     private final PlayerRepository playerRepository;
+    private final AuditLogRepository auditLogRepository;
     private final OperatorRepository operatorRepository;
     private final Clock clock;
 
     public ApprovalService(
             ApprovalRequestRepository approvalRepository, PlayerRepository playerRepository,
-            OperatorRepository operatorRepository, Clock clock)
+            AuditLogRepository auditLogRepository, OperatorRepository operatorRepository, Clock clock)
     {
         this.approvalRepository = approvalRepository;
         this.playerRepository = playerRepository;
+        this.auditLogRepository = auditLogRepository;
         this.operatorRepository = operatorRepository;
         this.clock = clock;
     }
@@ -92,6 +97,86 @@ public class ApprovalService
 
         ApprovalRequest saved = approvalRepository.save(ApprovalRequestEntity.from(request)).toDomain();
         return toView(saved);
+    }
+
+    /**
+     * 승인 요청을 승인하고, 요청한 변경을 플레이어에 적용한다. 요청의 상태 변경, 플레이어 변경, 변경 이력 저장은
+     * 이 메서드의 트랜잭션 하나로 묶여서, 어느 하나라도 실패하면 모두 되돌려진다
+     * (이력 없이 바뀐 플레이어나, 적용되지 않았는데 승인된 요청이 남지 않는다).
+     *
+     * <p>검사 순서는 요청 ID 형식(400), 요청 존재(404), 요청 상태와 요청자 본인 여부(409), 대상 플레이어 존재(404),
+     * 지금 플레이어 상태에서 적용할 수 있는지(409)이다. 요청한 뒤에 플레이어가 바뀌었을 수 있어서(이미 그 상태이거나
+     * 재화가 모자란 경우) 적용할 때 다시 확인하고, 적용할 수 없으면 요청은 PENDING으로 남겨 둔다.
+     *
+     * <p>변경 이력에는 변경을 요청한 운영자와 승인한 운영자를 함께 기록한다. 이력의 시각은 요청의 처리 시각과 같다.
+     * 같은 요청을 동시에 처리하면 낙관적 잠금으로 먼저 끝낸 쪽만 반영되고 나머지는 409로 실패한다.
+     *
+     * @param operatorId 승인하는 운영자. 토큰으로 확인된 로그인 사용자이다.
+     */
+    @Transactional
+    public ApprovalView approve(long operatorId, long approvalId)
+    {
+        ApprovalRequestEntity entity = loadEntity(approvalId);
+        ApprovalRequest request = entity.toDomain();
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+
+        ApprovalRequest approved = request.approve(operatorId, now);
+        PlayerEntity playerEntity = playerRepository.findById(request.targetPlayerId())
+                .orElseThrow(() -> new DomainException(
+                        ErrorCode.NOT_FOUND, "Player not found: id=" + request.targetPlayerId()));
+        Player before = playerEntity.toDomain();
+        Player after = applyChange(request, before, now);
+        // 이력 항목을 먼저 만든다. 값이 잘못되었다면 아무것도 저장하기 전에 여기서 실패한다.
+        AuditLogEntry auditEntry = auditEntryOf(request, before, after, operatorId, now);
+
+        // 요청의 상태 변경을 가장 먼저 내보낸다. 같은 요청을 다른 운영자가 먼저 처리했다면 여기서 실패해서
+        // 플레이어를 건드리기 전에 끝난다.
+        entity.updateFrom(approved);
+        approvalRepository.saveAndFlush(entity);
+        playerRepository.save(PlayerEntity.from(after));
+        auditLogRepository.save(AuditLogEntity.from(auditEntry));
+        return toView(approved);
+    }
+
+    /** 승인된 변경을 적용한 플레이어. 지금 상태에서 적용할 수 없으면 CONFLICT이다. */
+    private static Player applyChange(ApprovalRequest request, Player target, Instant now)
+    {
+        return switch (request.type())
+        {
+            case STATUS_CHANGE ->
+            {
+                if (request.newStatus() == target.status())
+                {
+                    throw new DomainException(ErrorCode.CONFLICT, "Player already has status " + target.status());
+                }
+                yield target.withStatus(request.newStatus(), now);
+            }
+            case GEMS_ADJUST ->
+            {
+                try
+                {
+                    yield target.withGemsAdjusted(request.gemsDelta(), now);
+                }
+                catch (DomainException e)
+                {
+                    // 요청이 잘못된 것이 아니라 요청한 뒤에 잔액이 달라진 것이므로 입력 오류가 아니라 충돌이다.
+                    throw new DomainException(ErrorCode.CONFLICT,
+                            "The player's gems changed since the request: " + e.getMessage());
+                }
+            }
+        };
+    }
+
+    private static AuditLogEntry auditEntryOf(
+            ApprovalRequest request, Player before, Player after, long approverId, Instant now)
+    {
+        return switch (request.type())
+        {
+            case STATUS_CHANGE -> new AuditLogEntry(request.requestedBy(), request.targetPlayerId(), now,
+                    PlayerService.FIELD_STATUS, before.status().name(), after.status().name(), approverId);
+            case GEMS_ADJUST -> new AuditLogEntry(request.requestedBy(), request.targetPlayerId(), now,
+                    PlayerService.FIELD_GEMS, String.valueOf(before.gems()), String.valueOf(after.gems()), approverId);
+        };
     }
 
     private static void checkMeaningful(ApprovalRequest request, Player target, Instant now)
@@ -137,13 +222,17 @@ public class ApprovalService
 
     private ApprovalRequest load(long approvalId)
     {
+        return loadEntity(approvalId).toDomain();
+    }
+
+    private ApprovalRequestEntity loadEntity(long approvalId)
+    {
         // ID는 1 이상으로만 만들어진다. 0이나 음수는 "없는 대상"이 아니라 잘못된 입력이다.
         if (approvalId < 1)
         {
             throw new DomainException(ErrorCode.INVALID_INPUT, "approvalId must be 1 or greater");
         }
         return approvalRepository.findById(approvalId)
-                .map(ApprovalRequestEntity::toDomain)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND, "Approval request not found: id=" + approvalId));
     }
 

@@ -34,6 +34,11 @@ public class PlayerService
      */
     public static final String FIELD_NICKNAME = "nickname";
 
+    /** 승인된 상태 변경과 재화 증감이 변경 이력에 적는 필드 이름. 이것도 플레이어 응답의 필드 이름과 같다. */
+    public static final String FIELD_STATUS = "status";
+
+    public static final String FIELD_GEMS = "gems";
+
     private final PlayerRepository playerRepository;
     private final AuditLogRepository auditLogRepository;
     private final Clock clock;

@@ -90,15 +90,15 @@ class ApprovalRequestPersistenceTest
     }
 
     @Test
-    @DisplayName("번호가 있는 요청을 다시 저장하면 새 행이 아니라 같은 행이 갱신된다")
+    @DisplayName("읽어 온 행에 처리 결과를 반영하면 새 행이 아니라 같은 행이 갱신된다")
     void savingAgainUpdatesTheSameRow()
     {
         Long id = repository.save(ApprovalRequestEntity.from(
                 ApprovalRequest.gemsAdjust(3, 7, 100, T0))).getId();
         flushAndClear();
 
-        ApprovalRequest pending = repository.findById(id).orElseThrow().toDomain();
-        repository.save(ApprovalRequestEntity.from(pending.approve(4, T1)));
+        ApprovalRequestEntity entity = repository.findById(id).orElseThrow();
+        entity.updateFrom(entity.toDomain().approve(4, T1));
         flushAndClear();
 
         assertThat(repository.count()).isEqualTo(1);
@@ -110,6 +110,30 @@ class ApprovalRequestPersistenceTest
         // 요청 내용은 바뀌지 않는다.
         assertThat(loaded.gemsDelta()).isEqualTo(100L);
         assertThat(loaded.requestedAt()).isEqualTo(T0);
+    }
+
+    @Test
+    @DisplayName("읽어 온 뒤에 다른 곳에서 먼저 바꾼 요청을 저장하면 낙관적 잠금으로 실패한다")
+    void staleCopyCannotOverwrite()
+    {
+        Long id = repository.save(ApprovalRequestEntity.from(
+                ApprovalRequest.gemsAdjust(3, 7, 100, T0))).getId();
+        flushAndClear();
+
+        // 두 운영자가 같은 요청을 읽어 갔다고 본다. 둘째 복사본은 영속성 컨텍스트에서 떼어 낸다.
+        ApprovalRequestEntity staleCopy = repository.findById(id).orElseThrow();
+        entityManager.detach(staleCopy);
+        ApprovalRequestEntity first = repository.findById(id).orElseThrow();
+        first.updateFrom(first.toDomain().approve(4, T1));
+        repository.saveAndFlush(first);
+
+        staleCopy.updateFrom(staleCopy.toDomain().reject(5, "late", T1));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> repository.saveAndFlush(staleCopy))
+                .isInstanceOf(org.springframework.orm.ObjectOptimisticLockingFailureException.class);
+        // 먼저 처리한 결과만 남는다.
+        flushAndClear();
+        assertThat(repository.findById(id).orElseThrow().toDomain().status()).isEqualTo(ApprovalStatus.APPROVED);
     }
 
     @Test

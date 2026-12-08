@@ -261,4 +261,56 @@ class ApprovalControllerTest
         mockMvc.perform(get("/api/approvals/0"))
                 .andExpect(status().isBadRequest());
     }
+
+    // ---- 승인 ----
+
+    @Test
+    @WithOperator(level = OperatorLevel.SUPERVISOR, operatorId = 4)
+    @DisplayName("승인하면 처리된 요청을 200으로 응답하고, 승인한 운영자는 로그인한 사용자이다")
+    void approves() throws Exception
+    {
+        ApprovalRequest approved = new ApprovalRequest(12L, ApprovalType.GEMS_ADJUST, 7, 3, null, -500L,
+                ApprovalStatus.APPROVED, T0, 4L, T0.plusSeconds(60), null);
+        given(approvalService.approve(4, 12)).willReturn(new ApprovalView(approved, "operator01", "supervisor01"));
+
+        mockMvc.perform(post("/api/approvals/12/approve"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(12))
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.requestedBy").value(3))
+                .andExpect(jsonPath("$.decidedBy").value(4))
+                .andExpect(jsonPath("$.decidedByLoginId").value("supervisor01"))
+                .andExpect(jsonPath("$.decidedAt").value("2026-12-01T09:01:00Z"));
+        verify(approvalService).approve(4, 12);
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.SUPERVISOR, operatorId = 4)
+    @DisplayName("서비스가 던진 404, 409, 400을 그대로 응답한다")
+    void approveErrors() throws Exception
+    {
+        given(approvalService.approve(4, 99))
+                .willThrow(new DomainException(ErrorCode.NOT_FOUND, "Approval request not found: id=99"));
+        given(approvalService.approve(4, 13))
+                .willThrow(new DomainException(ErrorCode.CONFLICT, "Approval request is already APPROVED"));
+        given(approvalService.approve(4, 0))
+                .willThrow(new DomainException(ErrorCode.INVALID_INPUT, "approvalId must be 1 or greater"));
+
+        mockMvc.perform(post("/api/approvals/99/approve")).andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/approvals/13/approve"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
+        mockMvc.perform(post("/api/approvals/0/approve")).andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/approvals/abc/approve")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("OPERATOR는 승인할 수 없고 서비스도 부르지 않는다")
+    void operatorCannotApprove() throws Exception
+    {
+        mockMvc.perform(post("/api/approvals/12/approve"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.requiredGroup").value("APPROVAL_DECIDE"));
+        verifyNoInteractions(approvalService);
+    }
 }

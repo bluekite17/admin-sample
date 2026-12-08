@@ -140,6 +140,19 @@ class PersistenceMappingTest
     }
 
     @Test
+    @DisplayName("승인을 거친 변경 이력은 승인한 운영자도 저장했다가 다시 읽는다")
+    void auditLogWithApproverRoundTrip()
+    {
+        AuditLogEntry entry = new AuditLogEntry(1, 2, CREATED, "gems", "100", "200", 4L);
+
+        Long id = auditLogRepository.save(AuditLogEntity.from(entry)).getId();
+        flushAndClear();
+
+        assertThat(auditLogRepository.findById(id).orElseThrow().toDomain()).isEqualTo(entry);
+        assertThat(auditLogRepository.findById(id).orElseThrow().toDomain().approvedBy()).isEqualTo(4L);
+    }
+
+    @Test
     @DisplayName("변경 이력의 번호는 저장할 때마다 새로 붙는다")
     void auditLogIdsAreGenerated()
     {

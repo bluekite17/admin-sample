@@ -245,9 +245,9 @@ class ApprovalApiIntegrationTest
     {
         String token = login("supervisor01");
         for (MockHttpServletRequestBuilder request : new MockHttpServletRequestBuilder[] {
-                post("/api/approvals/1/approve"), post("/api/approvals/1/reject"), post("/api/approvals/1/cancel"),
+                post("/api/approvals/1/reject"), post("/api/approvals/1/cancel"),
                 post("/api/approvals/1"), delete("/api/approvals/1"), put("/api/approvals/1"),
-                get("/api/approvals/1/approve")})
+                get("/api/approvals/1/approve"), put("/api/approvals/1/approve")})
         {
             assertThat(mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                     .andReturn().getResponse().getStatus()).isEqualTo(403);
@@ -358,5 +358,131 @@ class ApprovalApiIntegrationTest
                     .andExpect(jsonPath("$.requiredGroup").value("APPROVAL_READ"));
             mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
         }
+    }
+
+    // ---- 승인 ----
+
+    private MockHttpServletRequestBuilder approve(String loginId, long id) throws Exception
+    {
+        return post("/api/approvals/" + id + "/approve")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + login(loginId));
+    }
+
+    @Test
+    @DisplayName("SUPERVISOR가 상태 변경 요청을 승인하면 플레이어가 바뀌고 요청은 APPROVED가 된다")
+    void supervisorApprovesStatusChange() throws Exception
+    {
+        long id = createAs("operator01", LOCK_PLAYER_7);
+
+        mockMvc.perform(approve("supervisor01", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.requestedByLoginId").value("operator01"))
+                .andExpect(jsonPath("$.decidedBy").value(4))
+                .andExpect(jsonPath("$.decidedByLoginId").value("supervisor01"))
+                .andExpect(jsonPath("$.decidedAt").isString());
+
+        var player = playerRepository.findById(7L).orElseThrow().toDomain();
+        assertThat(player.status()).isEqualTo(PlayerStatus.LOCKED);
+        assertThat(player.gems()).isEqualTo(500);
+        // 승인된 결과는 상세 조회와 목록 필터에도 나온다.
+        mockMvc.perform(read("operator01", "/api/approvals/" + id))
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+        mockMvc.perform(read("operator01", "/api/approvals?status=APPROVED"))
+                .andExpect(jsonPath("$.totalElements").value(1));
+        mockMvc.perform(read("operator01", "/api/approvals?status=PENDING"))
+                .andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    @DisplayName("재화 증감을 승인하면 변경 이력 조회에 요청자와 승인자가 함께 나온다")
+    void approvedChangeAppearsInAuditLog() throws Exception
+    {
+        long id = createAs("operator01", "{\"type\":\"GEMS_ADJUST\",\"targetPlayerId\":7,\"gemsDelta\":-200}");
+        mockMvc.perform(approve("supervisor01", id)).andExpect(status().isOk());
+
+        assertThat(playerRepository.findById(7L).orElseThrow().toDomain().gems()).isEqualTo(300);
+        mockMvc.perform(read("viewer01", "/api/players/7/audit-logs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].field").value("gems"))
+                .andExpect(jsonPath("$.items[0].beforeValue").value("500"))
+                .andExpect(jsonPath("$.items[0].afterValue").value("300"))
+                .andExpect(jsonPath("$.items[0].operatorId").value(3))
+                .andExpect(jsonPath("$.items[0].operatorLoginId").value("operator01"))
+                .andExpect(jsonPath("$.items[0].approvedBy").value(4))
+                .andExpect(jsonPath("$.items[0].approvedByLoginId").value("supervisor01"));
+    }
+
+    @Test
+    @DisplayName("OPERATOR와 VIEWER는 승인할 수 없고(403) 아무것도 바뀌지 않는다")
+    void onlySupervisorCanApprove() throws Exception
+    {
+        long id = createAs("operator01", LOCK_PLAYER_7);
+
+        for (String loginId : new String[] {"operator01", "viewer01"})
+        {
+            mockMvc.perform(approve(loginId, id))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.requiredGroup").value("APPROVAL_DECIDE"));
+        }
+        mockMvc.perform(post("/api/approvals/" + id + "/approve")).andExpect(status().isUnauthorized());
+
+        assertThat(playerRepository.findById(7L).orElseThrow().toDomain().status()).isEqualTo(PlayerStatus.ACTIVE);
+        assertThat(approvalRepository.findById(id).orElseThrow().toDomain().status()).isEqualTo(ApprovalStatus.PENDING);
+        assertThat(auditLogRepository.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("SUPERVISOR도 자기가 만든 요청은 승인할 수 없다(409)")
+    void supervisorCannotApproveOwnRequest() throws Exception
+    {
+        long id = createAs("supervisor01", LOCK_PLAYER_7);
+
+        mockMvc.perform(approve("supervisor01", id))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
+
+        assertThat(playerRepository.findById(7L).orElseThrow().toDomain().status()).isEqualTo(PlayerStatus.ACTIVE);
+        assertThat(auditLogRepository.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("이미 승인된 요청을 다시 승인하면 409이고 변경은 한 번만 적용된다")
+    void approvingTwiceIsConflict() throws Exception
+    {
+        long id = createAs("operator01", "{\"type\":\"GEMS_ADJUST\",\"targetPlayerId\":7,\"gemsDelta\":100}");
+        mockMvc.perform(approve("supervisor01", id)).andExpect(status().isOk());
+
+        mockMvc.perform(approve("supervisor01", id)).andExpect(status().isConflict());
+
+        assertThat(playerRepository.findById(7L).orElseThrow().toDomain().gems()).isEqualTo(600);
+        assertThat(auditLogRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("요청한 뒤 플레이어가 바뀌어 적용할 수 없으면 409이고 요청은 PENDING으로 남는다")
+    void conflictWhenPlayerChangedSinceRequest() throws Exception
+    {
+        long id = createAs("operator01", "{\"type\":\"GEMS_ADJUST\",\"targetPlayerId\":7,\"gemsDelta\":-400}");
+        playerRepository.save(PlayerEntity.from(new Player(7, "SilentFox", PlayerStatus.ACTIVE, 100, CREATED, CREATED)));
+
+        mockMvc.perform(approve("supervisor01", id))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
+
+        assertThat(playerRepository.findById(7L).orElseThrow().toDomain().gems()).isEqualTo(100);
+        assertThat(approvalRepository.findById(id).orElseThrow().toDomain().status()).isEqualTo(ApprovalStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("없는 요청은 404, ID가 잘못되면 400이다")
+    void approveNotFoundAndInvalidId() throws Exception
+    {
+        mockMvc.perform(approve("supervisor01", 9999)).andExpect(status().isNotFound());
+        mockMvc.perform(approve("supervisor01", 0)).andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/approvals/abc/approve")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + login("supervisor01")))
+                .andExpect(status().isBadRequest());
     }
 }
