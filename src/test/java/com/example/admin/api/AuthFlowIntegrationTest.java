@@ -204,18 +204,25 @@ class AuthFlowIntegrationTest
     }
 
     @Test
-    @DisplayName("같은 운영자가 두 번 로그인하면 토큰이 따로 만료된다")
-    void tokensExpireIndependently() throws Exception
+    @DisplayName("같은 운영자가 다시 로그인하면 이전 토큰은 만료 전이어도 401이고 새 토큰만 쓸 수 있다")
+    void reloginRevokesPreviousToken() throws Exception
     {
         String first = login("viewer01");
-        clock.advance(Duration.ofMinutes(20));
+        clock.advance(Duration.ofMinutes(5));
         String second = login("viewer01");
-
-        // 첫 토큰은 마지막 사용 후 20분, 두 번째는 방금 발급이다. 첫 토큰을 계속 쓰지 않으면 먼저 만료된다.
-        clock.advance(Duration.ofMinutes(20));
 
         assertThat(meStatus(first)).isEqualTo(401);
         assertThat(meStatus(second)).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("다른 운영자가 로그인해도 기존 운영자의 토큰은 계속 쓸 수 있다")
+    void otherOperatorLoginKeepsToken() throws Exception
+    {
+        String viewer = login("viewer01");
+        login("operator01");
+
+        assertThat(meStatus(viewer)).isEqualTo(200);
     }
 
     @Test

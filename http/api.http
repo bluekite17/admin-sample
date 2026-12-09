@@ -614,3 +614,70 @@ Authorization: Bearer {{accessToken}}
 
 ### 10-11. 토큰 없이 취소 -> 401
 POST {{baseUrl}}/api/approvals/4/cancel
+
+### 11. 로그아웃 (/api/auth/logout) ----------------------------
+### 로그아웃하면 지금 {{accessToken}}에 저장된 토큰이 폐기된다. 이어서 쓰려면 1번 로그인을 다시 실행한다.
+
+### 11-1. 로그아웃 (먼저 1번 로그인 중 하나를 실행) -> 204
+POST {{baseUrl}}/api/auth/logout
+Authorization: Bearer {{accessToken}}
+
+> {%
+    client.test("로그아웃 성공 (204)", function () {
+        client.assert(response.status === 204, "Expected 204 but got " + response.status);
+    });
+%}
+
+### 11-2. 로그아웃한 토큰으로 다시 요청 (11-1 직후) -> 401
+GET {{baseUrl}}/api/me
+Authorization: Bearer {{accessToken}}
+
+> {%
+    client.test("폐기된 토큰은 401", function () {
+        client.assert(response.status === 401, "Expected 401 but got " + response.status);
+    });
+%}
+
+### 11-3. 이미 로그아웃한 토큰으로 다시 로그아웃 (11-1 직후) -> 401
+POST {{baseUrl}}/api/auth/logout
+Authorization: Bearer {{accessToken}}
+
+### 11-4. 토큰 없이 로그아웃 -> 401
+POST {{baseUrl}}/api/auth/logout
+
+### 11-5. 같은 운영자로 다시 로그인하면 이전 토큰은 폐기된다 (11-5, 11-6, 11-7을 차례로 실행)
+### 11-5. OPERATOR 로그인, 받은 토큰을 previousToken에 저장 -> 200
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "loginId": "operator01",
+  "password": "{{samplePassword}}"
+}
+
+> {%
+    client.global.set("previousToken", response.body.accessToken);
+%}
+
+### 11-6. 같은 OPERATOR로 다시 로그인 (새 토큰이 accessToken에 저장) -> 200
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "loginId": "operator01",
+  "password": "{{samplePassword}}"
+}
+
+> {%
+    client.global.set("accessToken", response.body.accessToken);
+%}
+
+### 11-7. 이전 토큰(previousToken)으로 요청 -> 401
+GET {{baseUrl}}/api/me
+Authorization: Bearer {{previousToken}}
+
+> {%
+    client.test("이전 토큰은 401", function () {
+        client.assert(response.status === 401, "Expected 401 but got " + response.status);
+    });
+%}

@@ -70,6 +70,16 @@ public class AuthService
         return tokenStore.issue(principal.operatorId());
     }
 
+    /**
+     * 로그아웃. 요청에 쓴 토큰을 폐기한다. 운영자당 토큰이 하나라서 그 운영자의 토큰은 모두 없어진다.
+     * 토큰 값은 로그에 남기지 않고 운영자 ID만 남긴다.
+     */
+    public void logout(long operatorId, String token)
+    {
+        tokenStore.revoke(token);
+        log.info("Logout: operatorId={}", operatorId);
+    }
+
     private static void validateInput(String loginId, String password)
     {
         if (loginId == null || loginId.isBlank() || password == null || password.isEmpty())

@@ -53,8 +53,11 @@ public class BearerTokenAuthenticationFilter extends OncePerRequestFilter
         chain.doFilter(request, response);
     }
 
-    /** "Bearer 토큰" 형태가 아니면 비어 있다. 방식 이름은 대소문자를 구분하지 않는다(RFC 9110). */
-    private static Optional<String> extractToken(HttpServletRequest request)
+    /**
+     * "Bearer 토큰" 형태가 아니면 비어 있다. 방식 이름은 대소문자를 구분하지 않는다(RFC 9110).
+     * 로그아웃처럼 지금 요청의 토큰이 필요한 곳도 같은 규칙으로 읽도록 공개한다.
+     */
+    public static Optional<String> extractToken(HttpServletRequest request)
     {
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (header == null || header.length() <= SCHEME.length() + 1

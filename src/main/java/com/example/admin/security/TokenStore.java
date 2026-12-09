@@ -22,6 +22,7 @@ import org.springframework.stereotype.Component;
  *       필요 없고, 요청마다 쓰이므로 빠른 해시가 맞다.
  *   <li>만료는 두 가지다. 마지막 사용 후 idleTimeout이 지나거나, 발급 후 maxLifetime이 지나면 만료된다.
  *       쓸 때마다 만료가 idleTimeout 뒤로 밀리지만 발급 후 maxLifetime을 넘길 수는 없다.
+ *   <li>운영자당 유효한 토큰은 하나다. 다시 로그인하면 기존 토큰은 폐기되고, 로그아웃하면 그 토큰이 바로 폐기된다(revoke).
  *   <li>저장소가 메모리라서 서버를 다시 시작하면 모든 토큰이 사라지고(다시 로그인해야 한다),
  *       서버를 여러 대로 늘리면 서로의 토큰을 알지 못한다. 한 대로 도는 샘플에는 충분하다.
  * </ul>
@@ -46,12 +47,15 @@ public class TokenStore
         this.clock = clock;
     }
 
-    /** 운영자에게 새 토큰을 발급한다. 같은 운영자가 여러 번 로그인하면 토큰도 여러 개 유효하다. */
-    public IssuedToken issue(long operatorId)
+    /**
+     * 운영자에게 새 토큰을 발급한다. 운영자당 유효한 토큰은 하나라서, 같은 운영자의 기존 토큰은 이때 폐기된다
+     * (다시 로그인하면 이전에 받은 토큰은 쓸 수 없다). 두 로그인이 동시에 와도 하나만 남도록 동기화한다.
+     */
+    public synchronized IssuedToken issue(long operatorId)
     {
         Instant now = clock.instant();
-        // 만료된 토큰이 쓰이지 않은 채 쌓이지 않도록 발급할 때 함께 치운다.
-        entries.values().removeIf(entry -> isExpired(entry, now));
+        // 같은 운영자의 기존 토큰을 폐기하고, 만료된 토큰이 쓰이지 않은 채 쌓이지 않도록 함께 치운다.
+        entries.values().removeIf(entry -> entry.operatorId() == operatorId || isExpired(entry, now));
 
         byte[] bytes = new byte[TOKEN_BYTES];
         random.nextBytes(bytes);
@@ -78,6 +82,19 @@ public class TokenStore
                         ? null
                         : new Entry(entry.operatorId(), entry.issuedAt(), expiryFor(entry.issuedAt(), now)));
         return Optional.ofNullable(updated).map(Entry::operatorId);
+    }
+
+    /**
+     * 토큰을 바로 폐기한다(로그아웃). 폐기한 토큰은 만료 시각과 상관없이 더 이상 쓸 수 없다.
+     * 이미 없거나 만료된 토큰이어도 오류 없이 넘어간다(여러 번 불러도 결과가 같다).
+     */
+    public void revoke(String token)
+    {
+        if (token == null || token.isBlank())
+        {
+            return;
+        }
+        entries.remove(hash(token));
     }
 
     private static boolean isExpired(Entry entry, Instant now)

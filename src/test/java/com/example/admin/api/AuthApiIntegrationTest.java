@@ -222,4 +222,98 @@ class AuthApiIntegrationTest
         assertThat(success).doesNotContain(PASSWORD).doesNotContain(hash);
         assertThat(failure).doesNotContain("wrong-password").doesNotContain(hash);
     }
+
+    // ---- 로그아웃 ----
+
+    private String tokenOf(String loginId) throws Exception
+    {
+        return com.jayway.jsonpath.JsonPath.read(
+                login(loginId, PASSWORD).getResponse().getContentAsString(), "$.accessToken");
+    }
+
+    @Test
+    @DisplayName("로그아웃하면 204이고, 그 토큰으로 다시 요청하면 401이다")
+    void logoutRevokesToken() throws Exception
+    {
+        String token = tokenOf("viewer01");
+        mockMvc.perform(get("/api/me").header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        mockMvc.perform(get("/api/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_FAILED"));
+    }
+
+    @Test
+    @DisplayName("로그아웃은 다른 운영자의 토큰에 영향을 주지 않는다")
+    void logoutKeepsOtherOperatorsTokens() throws Exception
+    {
+        String viewer = tokenOf("viewer01");
+        String operator = tokenOf("operator01");
+
+        mockMvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + viewer))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/me").header("Authorization", "Bearer " + viewer)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/me").header("Authorization", "Bearer " + operator)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("다시 로그인한 뒤에는 이전 토큰으로 로그아웃할 수 없고, 새 토큰은 계속 쓸 수 있다")
+    void oldTokenCannotLogoutAfterRelogin() throws Exception
+    {
+        String first = tokenOf("operator01");
+        String second = tokenOf("operator01");
+
+        mockMvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + first))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/me").header("Authorization", "Bearer " + second)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("이미 로그아웃한 토큰으로 다시 로그아웃하면 401이다")
+    void logoutTwiceIsUnauthorized() throws Exception
+    {
+        String token = tokenOf("viewer01");
+        mockMvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("토큰 없이, 또는 모르는 토큰으로 로그아웃하면 401이다")
+    void logoutRequiresValidToken() throws Exception
+    {
+        mockMvc.perform(post("/api/auth/logout")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/auth/logout").header("Authorization", "Bearer unknown"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("어느 레벨이든 로그인한 운영자는 로그아웃할 수 있다")
+    void everyLevelCanLogout() throws Exception
+    {
+        for (String loginId : List.of("viewer01", "operator01", "supervisor01"))
+        {
+            mockMvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + tokenOf(loginId)))
+                    .andExpect(status().isNoContent());
+        }
+    }
+
+    @Test
+    @DisplayName("로그아웃 경로에 POST가 아닌 메서드는 쓸 수 없다")
+    void logoutOnlyAcceptsPost() throws Exception
+    {
+        String token = tokenOf("supervisor01");
+
+        mockMvc.perform(get("/api/auth/logout").header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+        // 막힌 요청은 토큰을 폐기하지 않는다.
+        mockMvc.perform(get("/api/me").header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+    }
 }

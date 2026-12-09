@@ -82,14 +82,25 @@ class TokenStoreTest
         }
 
         @Test
-        @DisplayName("같은 운영자가 여러 번 로그인하면 토큰이 모두 유효하다")
-        void multipleTokensPerOperator()
+        @DisplayName("같은 운영자가 다시 로그인하면 이전 토큰은 폐기되고 새 토큰만 유효하다")
+        void reloginRevokesPreviousToken()
         {
             IssuedToken first = store.issue(1);
             IssuedToken second = store.issue(1);
 
-            assertThat(store.authenticate(first.token())).contains(1L);
+            assertThat(store.authenticate(first.token())).isEmpty();
             assertThat(store.authenticate(second.token())).contains(1L);
+        }
+
+        @Test
+        @DisplayName("다른 운영자가 로그인해도 기존 토큰은 그대로 유효하다")
+        void otherOperatorsAreNotAffectedByIssue()
+        {
+            IssuedToken first = store.issue(1);
+            IssuedToken other = store.issue(2);
+
+            assertThat(store.authenticate(first.token())).contains(1L);
+            assertThat(store.authenticate(other.token())).contains(2L);
         }
 
         @Test
@@ -234,6 +245,50 @@ class TokenStoreTest
             @SuppressWarnings("unchecked")
             Map<String, ?> entries = (Map<String, ?>) ReflectionTestUtils.getField(store, "entries");
             assertThat(entries).hasSize(1);
+        }
+    }
+
+    @Nested
+    @DisplayName("폐기(로그아웃)")
+    class Revoke
+    {
+        @Test
+        @DisplayName("폐기한 토큰은 만료 전이어도 더 이상 쓸 수 없다")
+        void revokedTokenIsRejected()
+        {
+            IssuedToken issued = store.issue(1);
+
+            store.revoke(issued.token());
+
+            assertThat(store.authenticate(issued.token())).isEmpty();
+        }
+
+        @Test
+        @DisplayName("다른 운영자의 토큰은 그대로 유효하다")
+        void otherOperatorsTokensSurvive()
+        {
+            IssuedToken first = store.issue(1);
+            IssuedToken other = store.issue(2);
+
+            store.revoke(first.token());
+
+            assertThat(store.authenticate(first.token())).isEmpty();
+            assertThat(store.authenticate(other.token())).contains(2L);
+        }
+
+        @Test
+        @DisplayName("없는 토큰, 이미 폐기한 토큰, 빈 값을 폐기해도 오류 없이 넘어간다")
+        void revokeIsIdempotent()
+        {
+            IssuedToken issued = store.issue(1);
+
+            store.revoke(issued.token());
+            store.revoke(issued.token());
+            store.revoke("unknown-token");
+            store.revoke("");
+            store.revoke(null);
+
+            assertThat(store.authenticate(issued.token())).isEmpty();
         }
     }
 }

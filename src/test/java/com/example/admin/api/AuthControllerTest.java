@@ -2,6 +2,7 @@ package com.example.admin.api;
 
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -11,7 +12,9 @@ import com.example.admin.domain.exception.ErrorCode;
 import com.example.admin.security.IssuedToken;
 import com.example.admin.persistence.OperatorRepository;
 import com.example.admin.security.SecurityConfig;
+import com.example.admin.domain.model.OperatorLevel;
 import com.example.admin.security.TokenStore;
+import com.example.admin.security.WithOperator;
 import com.example.admin.service.AuthService;
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
@@ -91,5 +94,27 @@ class AuthControllerTest
 
         org.assertj.core.api.Assertions.assertThat(request).contains("viewer01").doesNotContain("my-secret-password");
         org.assertj.core.api.Assertions.assertThat(response).doesNotContain("my-secret-token");
+    }
+
+    @Test
+    @WithOperator(level = OperatorLevel.VIEWER, operatorId = 2)
+    @DisplayName("로그아웃은 요청에 쓴 토큰을 서비스에 넘기고 204로 응답한다")
+    void logoutPassesRequestToken() throws Exception
+    {
+        mockMvc.perform(post("/api/auth/logout").header("Authorization", "Bearer token-value"))
+                .andExpect(status().isNoContent());
+
+        verify(authService).logout(2L, "token-value");
+    }
+
+    @Test
+    @DisplayName("로그인하지 않고 로그아웃하면 401이고 서비스를 부르지 않는다")
+    void logoutRequiresLogin() throws Exception
+    {
+        mockMvc.perform(post("/api/auth/logout"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_FAILED"));
+
+        verifyNoInteractions(authService);
     }
 }

@@ -54,7 +54,7 @@ public class SecurityConfig
                 .csrf(AbstractHttpConfigurer::disable)
                 // 서버가 HTTP 세션을 만들거나 쓰지 않는다.
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                // 기본 로그아웃(/logout)은 세션용이라 쓰지 않는다. 토큰 폐기는 따로 만든다.
+                // 기본 로그아웃(/logout)은 세션용이라 쓰지 않는다. 토큰 폐기는 POST /api/auth/logout(AuthController)이 한다.
                 .logout(AbstractHttpConfigurer::disable)
                 // 인증 정보가 없거나 틀린 요청은 다른 오류 응답과 같은 모양의 401로 막는다.
                 // 로그인하지 않았으면 401, 로그인했지만 그룹을 쓸 수 없으면 403이다.
@@ -70,6 +70,8 @@ public class SecurityConfig
                         .requestMatchers("/api/auth/login").permitAll()
                         // 로그인한 사람이면 레벨과 상관없이 자기 정보를 볼 수 있다.
                         .requestMatchers(HttpMethod.GET, "/api/me").authenticated()
+                        // 로그아웃도 로그인한 사람이면 레벨과 상관없이 자기 토큰을 폐기할 수 있다.
+                        .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
                         // API 그룹별 접근 제어. 경로와 메서드마다 필요한 그룹을 정하고, 레벨이 그 그룹을 쓸 수 있는지는
                         // PermissionPolicy가 판단한다. 더 좁은 경로를 먼저 적는다(위에서부터 처음 맞는 규칙이 적용된다).
                         .requestMatchers(HttpMethod.GET, "/api/players/*/audit-logs").access(requires(permissionPolicy, ApiGroup.AUDIT_LOG_READ))
