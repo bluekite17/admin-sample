@@ -15,6 +15,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.admin.domain.model.Operator;
 import com.example.admin.domain.model.OperatorLevel;
+import java.util.EnumSet;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -24,6 +26,13 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 class PermissionPolicyTest
 {
+    // 이 샘플의 권한 표. 정책은 외부 설정으로 받으므로 테스트에서는 같은 표를 직접 넘겨 만든다.
+    // 설정 파일의 실제 값이 이 표와 같은지는 security/PermissionPropertiesTest가 확인한다.
+    private final PermissionPolicy policy = new PermissionPolicy(Map.of(
+            VIEWER, EnumSet.of(PLAYER_READ, AUDIT_LOG_READ),
+            OPERATOR, EnumSet.of(PLAYER_READ, AUDIT_LOG_READ, PLAYER_UPDATE, APPROVAL_REQUEST, APPROVAL_READ),
+            SUPERVISOR, EnumSet.allOf(ApiGroup.class)));
+
     private static Operator operator(long id, OperatorLevel level)
     {
         return new Operator(id, "operator" + id, "hash", level);
@@ -37,14 +46,14 @@ class PermissionPolicyTest
         @DisplayName("DISABLED는 어떤 그룹도 쓸 수 없다")
         void disabledHasNoGroups()
         {
-            assertThat(PermissionPolicy.groupsOf(DISABLED)).isEmpty();
+            assertThat(policy.groupsOf(DISABLED)).isEmpty();
         }
 
         @Test
         @DisplayName("VIEWER는 조회 그룹만 쓸 수 있다")
         void viewerGroups()
         {
-            assertThat(PermissionPolicy.groupsOf(VIEWER))
+            assertThat(policy.groupsOf(VIEWER))
                     .containsExactlyInAnyOrder(PLAYER_READ, AUDIT_LOG_READ);
         }
 
@@ -52,7 +61,7 @@ class PermissionPolicyTest
         @DisplayName("OPERATOR는 조회, 닉네임 수정, 결재 요청과 내역 조회를 쓸 수 있고 승인은 못 한다")
         void operatorGroups()
         {
-            assertThat(PermissionPolicy.groupsOf(OPERATOR))
+            assertThat(policy.groupsOf(OPERATOR))
                     .containsExactlyInAnyOrder(
                             PLAYER_READ, AUDIT_LOG_READ, PLAYER_UPDATE, APPROVAL_REQUEST, APPROVAL_READ);
         }
@@ -61,7 +70,7 @@ class PermissionPolicyTest
         @DisplayName("SUPERVISOR는 모든 그룹을 쓸 수 있다")
         void supervisorGroups()
         {
-            assertThat(PermissionPolicy.groupsOf(SUPERVISOR)).containsExactlyInAnyOrder(ApiGroup.values());
+            assertThat(policy.groupsOf(SUPERVISOR)).containsExactlyInAnyOrder(ApiGroup.values());
         }
 
         @ParameterizedTest
@@ -69,7 +78,7 @@ class PermissionPolicyTest
         @DisplayName("반환된 집합은 수정할 수 없다")
         void returnedSetIsUnmodifiable(OperatorLevel level)
         {
-            assertThatThrownBy(() -> PermissionPolicy.groupsOf(level).add(PLAYER_UPDATE))
+            assertThatThrownBy(() -> policy.groupsOf(level).add(PLAYER_UPDATE))
                     .isInstanceOf(UnsupportedOperationException.class);
         }
 
@@ -84,7 +93,7 @@ class PermissionPolicyTest
                 return;
             }
             OperatorLevel lower = OperatorLevel.values()[level.ordinal() - 1];
-            assertThat(PermissionPolicy.groupsOf(level)).containsAll(PermissionPolicy.groupsOf(lower));
+            assertThat(policy.groupsOf(level)).containsAll(policy.groupsOf(lower));
         }
     }
 
@@ -104,7 +113,7 @@ class PermissionPolicyTest
         })
         void allowsFollowsLevelTable(OperatorLevel level, ApiGroup group, boolean expected)
         {
-            assertThat(PermissionPolicy.allows(operator(1, level), group)).isEqualTo(expected);
+            assertThat(policy.allows(operator(1, level), group)).isEqualTo(expected);
         }
 
         @ParameterizedTest
@@ -112,8 +121,69 @@ class PermissionPolicyTest
         @DisplayName("APPROVAL_DECIDE는 SUPERVISOR만 쓸 수 있다")
         void onlySupervisorCanDecide(OperatorLevel level)
         {
-            assertThat(PermissionPolicy.allows(operator(1, level), APPROVAL_DECIDE))
+            assertThat(policy.allows(operator(1, level), APPROVAL_DECIDE))
                     .isEqualTo(level == SUPERVISOR);
+        }
+    }
+
+    @Nested
+    @DisplayName("권한 표 검증")
+    class TableValidation
+    {
+        @Test
+        @DisplayName("DISABLED를 적지 않으면 빈 집합이다")
+        void disabledDefaultsToEmpty()
+        {
+            assertThat(policy.groupsOf(DISABLED)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("DISABLED에 그룹을 주면 거부한다")
+        void disabledWithGroupsIsRejected()
+        {
+            assertThatThrownBy(() -> new PermissionPolicy(Map.of(
+                    DISABLED, EnumSet.of(PLAYER_READ),
+                    VIEWER, EnumSet.of(PLAYER_READ),
+                    OPERATOR, EnumSet.of(PLAYER_READ),
+                    SUPERVISOR, EnumSet.allOf(ApiGroup.class))))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("DISABLED");
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = OperatorLevel.class, names = {"VIEWER", "OPERATOR", "SUPERVISOR"})
+        @DisplayName("DISABLED가 아닌 레벨이 표에 없으면 거부한다")
+        void missingLevelIsRejected(OperatorLevel missing)
+        {
+            Map<OperatorLevel, EnumSet<ApiGroup>> table = new java.util.EnumMap<>(OperatorLevel.class);
+            table.put(VIEWER, EnumSet.of(PLAYER_READ));
+            table.put(OPERATOR, EnumSet.of(PLAYER_READ));
+            table.put(SUPERVISOR, EnumSet.allOf(ApiGroup.class));
+            table.remove(missing);
+
+            assertThatThrownBy(() -> new PermissionPolicy(table))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining(missing.name());
+        }
+
+        @Test
+        @DisplayName("표가 null이면 거부한다")
+        void nullTableIsRejected()
+        {
+            assertThatThrownBy(() -> new PermissionPolicy(null)).isInstanceOf(IllegalArgumentException.class);
+        }
+
+        @Test
+        @DisplayName("만든 뒤에 넘겨 준 표를 바꿔도 정책은 변하지 않는다")
+        void policyIsCopiedFromTable()
+        {
+            EnumSet<ApiGroup> viewerGroups = EnumSet.of(PLAYER_READ);
+            PermissionPolicy copied = new PermissionPolicy(Map.of(
+                    VIEWER, viewerGroups, OPERATOR, EnumSet.of(PLAYER_READ), SUPERVISOR, EnumSet.of(PLAYER_READ)));
+
+            viewerGroups.add(APPROVAL_DECIDE);
+
+            assertThat(copied.groupsOf(VIEWER)).containsExactly(PLAYER_READ);
         }
     }
 

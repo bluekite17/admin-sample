@@ -4,37 +4,61 @@ import com.example.admin.domain.model.Operator;
 import com.example.admin.domain.model.OperatorLevel;
 
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * 운영자 레벨별 권한 정책. 설정 파일이나 DB 없이 코드에 고정한다.
+ * 운영자 레벨별 권한 정책. 레벨별로 쓸 수 있는 API 그룹은 외부 데이터(설정)로 받고, 그 값을 검증해서 쥐고 있다.
+ * 도메인은 설정이 어디서 오는지(파일, DB 등)를 모른다. 만드는 쪽이 레벨별 그룹 표를 넘겨 준다.
+ *
+ * <p>레벨 변경 규칙(assignableLevels, canChangeLevel)은 외부 데이터가 아니라 코드에 고정되어 있다.
  */
 public final class PermissionPolicy
 {
-    private PermissionPolicy()
-    {
-    }
+    private final Map<OperatorLevel, Set<ApiGroup>> groups;
 
     /**
-     * 레벨이 쓸 수 있는 API 그룹. switch 식은 모든 enum 값을 다뤄야 컴파일되므로,
-     * 레벨이 추가되면 여기서 컴파일 오류가 나 정책 누락을 막아 준다.
+     * @param groupsByLevel 레벨별로 쓸 수 있는 API 그룹. DISABLED를 뺀 모든 레벨이 있어야 하고(빠지면 설정 실수로
+     *                      보고 거부한다), DISABLED는 어떤 그룹도 가질 수 없다. 그룹이 없는 레벨은 빈 집합으로 적는다.
+     * @throws IllegalArgumentException 표가 위 규칙을 어길 때. 시작할 때 바로 실패해서 잘못된 정책으로 뜨지 않게 한다.
      */
-    public static Set<ApiGroup> groupsOf(OperatorLevel level)
+    public PermissionPolicy(Map<OperatorLevel, ? extends Set<ApiGroup>> groupsByLevel)
     {
-        EnumSet<ApiGroup> groups = switch (level)
+        if (groupsByLevel == null)
         {
-            case DISABLED -> EnumSet.noneOf(ApiGroup.class);
-            case VIEWER -> EnumSet.of(ApiGroup.PLAYER_READ, ApiGroup.AUDIT_LOG_READ);
-            case OPERATOR -> EnumSet.of(
-                    ApiGroup.PLAYER_READ, ApiGroup.AUDIT_LOG_READ,
-                    ApiGroup.PLAYER_UPDATE, ApiGroup.APPROVAL_REQUEST, ApiGroup.APPROVAL_READ);
-            case SUPERVISOR -> EnumSet.allOf(ApiGroup.class);
-        };
-        return Collections.unmodifiableSet(groups);
+            throw new IllegalArgumentException("permission table must not be null");
+        }
+        EnumMap<OperatorLevel, Set<ApiGroup>> copy = new EnumMap<>(OperatorLevel.class);
+        for (OperatorLevel level : OperatorLevel.values())
+        {
+            Set<ApiGroup> configured = groupsByLevel.get(level);
+            if (level == OperatorLevel.DISABLED)
+            {
+                if (configured != null && !configured.isEmpty())
+                {
+                    throw new IllegalArgumentException("DISABLED must not have any API group");
+                }
+                configured = EnumSet.noneOf(ApiGroup.class);
+            }
+            else if (configured == null)
+            {
+                throw new IllegalArgumentException("API groups are not configured for level " + level);
+            }
+            copy.put(level, Collections.unmodifiableSet(
+                    configured.isEmpty() ? EnumSet.noneOf(ApiGroup.class) : EnumSet.copyOf(configured)));
+        }
+        this.groups = Collections.unmodifiableMap(copy);
     }
 
-    public static boolean allows(Operator operator, ApiGroup group)
+    /** 레벨이 쓸 수 있는 API 그룹. 돌려주는 집합은 수정할 수 없다. */
+    public Set<ApiGroup> groupsOf(OperatorLevel level)
+    {
+        return groups.get(level);
+    }
+
+    public boolean allows(Operator operator, ApiGroup group)
     {
         return groupsOf(operator.level()).contains(group);
     }

@@ -12,10 +12,10 @@ import java.util.List;
  */
 public record MeResponse(String loginId, OperatorLevel level, List<ApiGroup> apiGroups)
 {
-    public static MeResponse from(Operator operator)
+    public static MeResponse from(Operator operator, PermissionPolicy policy)
     {
         // 그룹 집합은 enum 선언 순서로 돌려주므로 응답 순서가 항상 같다.
         return new MeResponse(
-                operator.loginId(), operator.level(), List.copyOf(PermissionPolicy.groupsOf(operator.level())));
+                operator.loginId(), operator.level(), List.copyOf(policy.groupsOf(operator.level())));
     }
 }

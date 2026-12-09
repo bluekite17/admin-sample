@@ -1,6 +1,7 @@
 package com.example.admin.security;
 
 import com.example.admin.domain.permission.ApiGroup;
+import com.example.admin.domain.permission.PermissionPolicy;
 import com.example.admin.persistence.OperatorRepository;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -25,7 +26,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * API 그룹별 접근 제어(403)도 여기서 경로 규칙으로 정한다. 새 API를 추가하면 이 규칙도 함께 추가해야 한다.
  */
 @Configuration
-@EnableConfigurationProperties(TokenProperties.class)
+@EnableConfigurationProperties({TokenProperties.class, PermissionProperties.class})
 public class SecurityConfig
 {
     /** 현재 시각을 돌려주는 시계. 토큰 만료 테스트에서 시간을 직접 움직일 수 있도록 빈으로 둔다. */
@@ -35,9 +36,17 @@ public class SecurityConfig
         return Clock.systemUTC();
     }
 
+    /** 레벨별 권한 정책. 설정(app.auth.permissions)의 표를 검증해서 만들므로, 표가 잘못되면 시작할 때 실패한다. */
+    @Bean
+    public PermissionPolicy permissionPolicy(PermissionProperties properties)
+    {
+        return new PermissionPolicy(properties.levels());
+    }
+
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http, TokenStore tokenStore, OperatorRepository operatorRepository) throws Exception
+            HttpSecurity http, TokenStore tokenStore, OperatorRepository operatorRepository,
+            PermissionPolicy permissionPolicy) throws Exception
     {
         http
                 // CSRF는 브라우저가 쿠키를 자동으로 보내는 점을 노리는 공격이다.
@@ -63,14 +72,14 @@ public class SecurityConfig
                         .requestMatchers(HttpMethod.GET, "/api/me").authenticated()
                         // API 그룹별 접근 제어. 경로와 메서드마다 필요한 그룹을 정하고, 레벨이 그 그룹을 쓸 수 있는지는
                         // PermissionPolicy가 판단한다. 더 좁은 경로를 먼저 적는다(위에서부터 처음 맞는 규칙이 적용된다).
-                        .requestMatchers(HttpMethod.GET, "/api/players/*/audit-logs").access(requires(ApiGroup.AUDIT_LOG_READ))
-                        .requestMatchers(HttpMethod.GET, "/api/players", "/api/players/*").access(requires(ApiGroup.PLAYER_READ))
-                        .requestMatchers(HttpMethod.PUT, "/api/players/*").access(requires(ApiGroup.PLAYER_UPDATE))
-                        .requestMatchers(HttpMethod.POST, "/api/approvals").access(requires(ApiGroup.APPROVAL_REQUEST))
-                        .requestMatchers(HttpMethod.GET, "/api/approvals", "/api/approvals/*").access(requires(ApiGroup.APPROVAL_READ))
+                        .requestMatchers(HttpMethod.GET, "/api/players/*/audit-logs").access(requires(permissionPolicy, ApiGroup.AUDIT_LOG_READ))
+                        .requestMatchers(HttpMethod.GET, "/api/players", "/api/players/*").access(requires(permissionPolicy, ApiGroup.PLAYER_READ))
+                        .requestMatchers(HttpMethod.PUT, "/api/players/*").access(requires(permissionPolicy, ApiGroup.PLAYER_UPDATE))
+                        .requestMatchers(HttpMethod.POST, "/api/approvals").access(requires(permissionPolicy, ApiGroup.APPROVAL_REQUEST))
+                        .requestMatchers(HttpMethod.GET, "/api/approvals", "/api/approvals/*").access(requires(permissionPolicy, ApiGroup.APPROVAL_READ))
                         .requestMatchers(HttpMethod.POST, "/api/approvals/*/approve", "/api/approvals/*/reject")
-                                .access(requires(ApiGroup.APPROVAL_DECIDE))
-                        .requestMatchers(HttpMethod.POST, "/api/approvals/*/cancel").access(requires(ApiGroup.APPROVAL_REQUEST))
+                                .access(requires(permissionPolicy, ApiGroup.APPROVAL_DECIDE))
+                        .requestMatchers(HttpMethod.POST, "/api/approvals/*/cancel").access(requires(permissionPolicy, ApiGroup.APPROVAL_REQUEST))
                         // 위 규칙에 없는 /api 경로는 모두 거부한다. 새 API를 만들 때 규칙을 빠뜨려도 열려 버리지 않고
                         // 막혀서 바로 드러나게 하려는 것이다(기본 거부).
                         .requestMatchers("/api/**").denyAll()
@@ -78,9 +87,9 @@ public class SecurityConfig
         return http.build();
     }
 
-    private static ApiGroupAuthorizationManager requires(ApiGroup group)
+    private static ApiGroupAuthorizationManager requires(PermissionPolicy policy, ApiGroup group)
     {
-        return new ApiGroupAuthorizationManager(group);
+        return new ApiGroupAuthorizationManager(policy, group);
     }
 
     /**
