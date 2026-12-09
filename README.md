@@ -2,32 +2,262 @@
 
 ## 1. 프로젝트 개요 및 목적
 - Java / Spring Boot 기반의 운영 도구 REST API 개인 포트폴리오 프로젝트입니다.
-- 게임 서비스 운영 도구를 개발하며 경험한 운영자 권한 관리와 사용자 정보 관리 요구를 바탕으로, 가상의 도메인과 데이터로 새로 만들고 있습니다. 실제 회사의 코드, 데이터, 내부 화면이나 구조는 사용하지 않습니다.
+- 게임 서비스 운영 도구를 개발하며 경험한 운영자 권한 관리와 사용자 정보 관리 요구를 바탕으로, 가상의 도메인과 데이터로 새로 만들었습니다. 실제 회사의 코드, 데이터, 내부 화면이나 구조는 사용하지 않습니다.
 - REST API를 어떻게 설계하고, 운영 관리용 서버를 어떻게 구성하는지 보여주는 것이 목적입니다.
 
 ### 현재 상태
-- 도메인 모델(운영자, 플레이어, 변경 이력 한 건)과 운영자 레벨별 API 그룹 권한 정책이 구현되어 있고, 단위 테스트로 검증합니다.
-- 로그인, 데이터베이스와 REST API는 아직 포함되어 있지 않습니다. 기능이 구현되고 확인되는 단계마다 이 문서를 갱신합니다.
-
-### 구현 예정 범위
-- 운영자 로그인과 인증
-- 운영자 레벨(`VIEWER`, `OPERATOR`, `SUPERVISOR`, 비활성화 `DISABLED`)별 API 접근 제어
-- 플레이어 목록 검색, 페이지 조회와 상세 조회
+다음 기능이 구현되어 있고 자동 테스트로 확인합니다.
+- 운영자 로그인과 토큰 인증
+- 운영자 레벨(`VIEWER`, `OPERATOR`, `SUPERVISOR`, 비활성화 `DISABLED`)별 API 그룹 접근 제어
+- 플레이어 목록 검색(닉네임, 상태), 페이지 조회, 상세 조회
 - 플레이어 닉네임 수정
-- 플레이어 정보 변경 이력 기록과 조회
-- 민감 액션(플레이어 계정 잠금, 가상 재화 수정)의 결재 흐름: `OPERATOR`가 요청하고 `SUPERVISOR`가 승인 또는 반려
+- 플레이어 정보 변경 이력의 기록과 조회
+- 민감 액션(플레이어 계정 잠금과 해제, 가상 재화 증감)의 승인 흐름: `OPERATOR`가 요청하고 `SUPERVISOR`가 승인 또는 거절하며, 요청자는 처리 전에 취소할 수 있습니다.
 
-### 설계 방침
-- 플레이어 삭제 API는 만들지 않습니다.
-- 변경 이력은 포트폴리오용으로 제안한 기능이며, 실무에서 같은 방식으로 구현했다는 뜻이 아닙니다.
-- 결재 흐름은 이 샘플을 위해 설계한 정책이며, 실제 서비스의 운영 방식을 뜻하지 않습니다.
+### 이 샘플의 성격
+- 변경 이력과 승인 흐름은 실무에서 겪은 운영 도구 요구를 바탕으로 이 샘플을 위해 설계한 정책이며, 실제 서비스에서 이대로 운영했다는 뜻은 아닙니다.
 - 샘플 데이터는 가상의 계정과 플레이어만 사용합니다.
 
-## 2. 실행 및 테스트 방법
+## 2. 프로젝트 구조
+```text
+src/main/java/com/example/admin
+├── api          컨트롤러, 요청과 응답 record, 공통 오류 처리(GlobalExceptionHandler)
+├── service      업무 흐름과 트랜잭션 (플레이어, 변경 이력, 승인, 로그인)
+├── domain
+│   ├── model        운영자, 플레이어, 변경 이력 한 건, 승인 요청 (불변 record와 enum)
+│   ├── permission   API 그룹과 레벨별 권한 정책
+│   └── exception    DomainException, ErrorCode
+├── persistence  JPA 엔티티, 저장소, 값 변환기, dev 시드 데이터
+└── security     Bearer 토큰 인증 필터, 토큰 저장소, 그룹별 접근 판단, 401/403 응답
+```
+의존 방향은 `api -> service -> domain`, `service -> persistence`이고, 로그인한 운영자와 토큰은 `security`를 거칩니다. 도메인 모델은 Spring이나 JPA를 모르고, 입력 검증과 상태 전이 규칙을 스스로 갖습니다.
+
+## 3. 주요 컴포넌트
+- **도메인 모델:** `Operator`, `Player`, `AuditLogEntry`, `ApprovalRequest`는 불변 record이고 생성할 때 값을 검증합니다. 값을 바꿀 때는 바뀐 새 객체를 돌려줍니다. 승인 요청의 처리 규칙(자기 요청 승인 불가, 처리된 요청 재처리 불가, 취소는 요청자만)도 `ApprovalRequest`가 가집니다.
+- **권한 정책:** `PermissionPolicy`가 설정에서 받은 레벨별 `ApiGroup` 표를 검증해 쥐고 있고, 레벨 변경 규칙은 코드로 가집니다. `SecurityConfig`가 경로를 그룹에 연결하고, `ApiGroupAuthorizationManager`가 요청마다 판단합니다.
+- **인증:** `AuthService`가 로그인하고, `TokenStore`가 토큰을 발급하고 확인하며, `BearerTokenAuthenticationFilter`가 요청마다 토큰으로 운영자를 찾습니다.
+- **서비스:** `PlayerService`(검색, 닉네임 수정), `AuditLogService`(이력 조회), `ApprovalService`(승인 요청의 생성, 조회, 승인, 거절, 취소)가 트랜잭션 경계입니다.
+- **저장소:** Spring Data JPA와 SQLite입니다. 엔티티는 도메인 모델과 분리되어 있고 `from`과 `toDomain`으로 오갑니다. 승인 요청에는 낙관적 잠금(`@Version`)을 둬 동시 처리를 막습니다.
+
+## 4. 권한 정책
+권한은 API를 그룹으로 묶고, 운영자 레벨마다 쓸 수 있는 그룹을 정하는 방식입니다. 레벨별로 쓸 수 있는 그룹은 `application.properties`의 `app.auth.permissions.levels.*`에서 정하고(바꾸면 서버를 다시 시작해야 합니다), 시작할 때 `PermissionPolicy`가 표를 검증합니다. 레벨이 빠졌거나 `DISABLED`에 그룹이 있거나 모르는 이름이 있으면 시작하지 못합니다. 경로와 그룹의 연결과 레벨 변경 규칙은 코드에 있고, 아래 표는 설정 파일의 기본값이며 테스트로 검증됩니다.
+
+| API 그룹 | 대상 API | `VIEWER` | `OPERATOR` | `SUPERVISOR` |
+| --- | --- | :---: | :---: | :---: |
+| `PLAYER_READ` | 플레이어 목록 검색, 상세 조회 | O | O | O |
+| `AUDIT_LOG_READ` | 플레이어 변경 이력 조회 | O | O | O |
+| `PLAYER_UPDATE` | 플레이어 닉네임 수정 | | O | O |
+| `APPROVAL_REQUEST` | 승인 요청 생성, 본인 요청 취소 | | O | O |
+| `APPROVAL_READ` | 승인 요청 목록과 상세 조회 | | O | O |
+| `APPROVAL_DECIDE` | 승인 요청 승인, 거절 | | | O |
+
+- `DISABLED`는 로그인할 수 없고, 어떤 그룹도 쓸 수 없습니다.
+- 로그인(`POST /api/auth/login`)은 인증 없이 호출할 수 있고, 로그아웃과 `GET /api/me`는 로그인한 누구나 호출할 수 있습니다. 그 밖의 `/api/**`는 그룹에 연결된 경로만 열려 있고, 연결되지 않은 경로와 메서드는 기본적으로 거부합니다(default deny).
+- 승인 규칙: 자신이 요청한 건은 승인할 수 없고(409), 취소는 요청한 본인만 할 수 있습니다(403). `SUPERVISOR`도 다른 사람의 요청을 취소할 수 없습니다.
+- 운영자 레벨은 시드 데이터로만 정하고 변경하는 API는 없습니다. 레벨 변경 규칙은 `PermissionPolicy.canChangeLevel`에 규칙으로만 있고 테스트로 보여 줍니다. 자세한 이유는 6절을 참고하세요.
+
+## 5. API 명세
+요청과 응답은 JSON이고, 시각은 UTC ISO-8601 형식입니다. 로그인을 뺀 모든 API는 `Authorization: Bearer <accessToken>` 헤더가 필요합니다. 요청 형식은 [http/api.http](http/api.http)에 그대로 실행해 볼 수 있는 예시로 있습니다.
+
+| 메서드 | 경로 | API 그룹 | 설명 |
+| --- | --- | --- | --- |
+| POST | `/api/auth/login` | 없음 (토큰 불필요) | 로그인, 토큰 발급 |
+| POST | `/api/auth/logout` | 없음 (로그인만 필요) | 로그아웃, 쓴 토큰을 바로 폐기 |
+| GET | `/api/me` | 없음 (로그인만 필요) | 내 로그인 ID, 레벨, 쓸 수 있는 그룹 |
+| GET | `/api/players` | `PLAYER_READ` | 플레이어 검색 (`nickname`, `status`, `page`, `size`) |
+| GET | `/api/players/{playerId}` | `PLAYER_READ` | 플레이어 상세 |
+| PUT | `/api/players/{playerId}` | `PLAYER_UPDATE` | 닉네임 수정 |
+| GET | `/api/players/{playerId}/audit-logs` | `AUDIT_LOG_READ` | 변경 이력 (`page`, `size`) |
+| POST | `/api/approvals` | `APPROVAL_REQUEST` | 승인 요청 생성 |
+| GET | `/api/approvals` | `APPROVAL_READ` | 승인 요청 목록 (`status`, `page`, `size`) |
+| GET | `/api/approvals/{approvalId}` | `APPROVAL_READ` | 승인 요청 상세 |
+| POST | `/api/approvals/{approvalId}/approve` | `APPROVAL_DECIDE` | 승인하고 변경을 적용 |
+| POST | `/api/approvals/{approvalId}/reject` | `APPROVAL_DECIDE` | 거절 (사유는 선택) |
+| POST | `/api/approvals/{approvalId}/cancel` | `APPROVAL_REQUEST` | 요청자 본인이 취소 |
+
+### 로그인
+```http
+POST /api/auth/login
+Content-Type: application/json
+
+{ "loginId": "operator01", "password": "sample-password" }
+```
+```json
+{ "accessToken": "k3J...", "tokenType": "Bearer", "expiresAt": "2026-12-01T09:30:00Z" }
+```
+토큰을 쓸 때마다 `expiresAt`이 연장됩니다. 운영자당 유효한 토큰은 하나라서, 같은 운영자가 다시 로그인하면 이전 토큰은 폐기됩니다. 로그아웃(`POST /api/auth/logout`)은 요청에 쓴 토큰을 폐기하고 204로 응답합니다. 로그인 실패는 이유(없는 계정, 틀린 암호, 비활성 계정)와 상관없이 똑같은 401로 응답합니다.
+
+### 내 정보
+```http
+GET /api/me
+Authorization: Bearer <accessToken>
+```
+```json
+{
+  "loginId": "operator01",
+  "level": "OPERATOR",
+  "apiGroups": ["PLAYER_READ", "PLAYER_UPDATE", "AUDIT_LOG_READ", "APPROVAL_REQUEST", "APPROVAL_READ"]
+}
+```
+로그인한 본인의 로그인 ID와 레벨, 쓸 수 있는 API 그룹만 돌려줍니다. 암호 해시나 다른 운영자 정보, 레벨별 전체 권한표는 담지 않습니다. 화면에서 메뉴를 보여 줄지 정하는 데 쓸 수 있습니다.
+
+### 플레이어 검색
+```http
+GET /api/players?nickname=fox&status=ACTIVE&page=0&size=20
+Authorization: Bearer <accessToken>
+```
+```json
+{
+  "items": [
+    { "id": 3, "nickname": "SilentFox", "status": "ACTIVE", "gems": 0,
+      "createdAt": "2026-10-03T00:00:00Z", "updatedAt": "2026-10-03T00:00:00Z" }
+  ],
+  "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
+}
+```
+- 모든 조건은 선택입니다. 닉네임은 부분 일치입니다.
+- 결과가 없어도 오류가 아니라 빈 목록과 함께 200입니다. `size`는 1 이상 100 이하(기본 20)이고, 벗어나면 400입니다.
+
+### 닉네임 수정
+```http
+PUT /api/players/3
+Authorization: Bearer <accessToken>
+Content-Type: application/json
+
+{ "nickname": "SilentWolf" }
+```
+수정된 플레이어를 200으로 돌려줍니다. `nickname` 외의 필드(`status`, `gems` 등)를 보내면 400으로 거부합니다. 잠금 상태와 재화는 이 API로 바꿀 수 없고 승인 흐름으로만 바뀝니다. 수정한 운영자는 본문이 아니라 토큰에서 확인해 변경 이력에 기록하므로 다른 사람 이름으로 수정할 수 없습니다.
+
+### 승인 요청 생성
+```http
+POST /api/approvals
+Authorization: Bearer <accessToken>
+Content-Type: application/json
+
+{ "type": "GEMS_ADJUST", "targetPlayerId": 7, "gemsDelta": -200 }
+```
+```json
+{
+  "id": 1, "type": "GEMS_ADJUST", "targetPlayerId": 7,
+  "newStatus": null, "gemsDelta": -200, "status": "PENDING",
+  "requestedBy": 3, "requestedByLoginId": "operator01", "requestedAt": "2026-12-01T09:00:00.123Z",
+  "decidedBy": null, "decidedByLoginId": null, "decidedAt": null, "reason": null
+}
+```
+201과 함께 `Location: /api/approvals/1`을 돌려줍니다.
+- `type`은 `STATUS_CHANGE`(`newStatus`: `ACTIVE` 또는 `LOCKED`)와 `GEMS_ADJUST`(`gemsDelta`: 0이 아닌 정수) 두 가지이며, 각각 해당 필드만 보냅니다.
+- 요청할 때 의미가 있는지 확인합니다. 이미 그 상태이면 409이고, 재화가 음수가 되면 400입니다.
+- 같은 내용의 PENDING 요청을 여러 건 만들 수 있고, 만료는 없습니다(이 샘플의 정책).
+- 요청 상태는 `PENDING`(대기), `APPROVED`(승인), `REJECTED`(거절), `CANCELLED`(취소)입니다. 만들어진 요청은 `PENDING`이고, 승인, 거절, 취소 중 하나로 한 번만 바뀝니다. `PENDING`이 아닌 요청에 승인, 거절, 취소를 다시 요청하면 409입니다.
+
+### 승인 요청 조회
+```http
+GET /api/approvals?status=APPROVED&page=0&size=20
+Authorization: Bearer <accessToken>
+```
+```json
+{
+  "items": [
+    {
+      "id": 1, "type": "GEMS_ADJUST", "targetPlayerId": 7,
+      "newStatus": null, "gemsDelta": -200, "status": "APPROVED",
+      "requestedBy": 3, "requestedByLoginId": "operator01", "requestedAt": "2026-12-01T09:00:00.123Z",
+      "decidedBy": 4, "decidedByLoginId": "supervisor01", "decidedAt": "2026-12-01T09:10:00.456Z", "reason": null
+    }
+  ],
+  "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
+}
+```
+- 상세 조회(`GET /api/approvals/{approvalId}`)는 위 `items`의 한 건과 같은 모양을 돌려주고, 없는 요청은 404입니다.
+- `status`는 선택이고, 주면 그 상태의 요청만 나옵니다(`PENDING`, `APPROVED`, `REJECTED`, `CANCELLED`). 모르는 값은 400입니다.
+- 최근에 요청한 것이 먼저 나옵니다. 요청한 사람과 상관없이 모든 요청이 보입니다(`APPROVAL_READ`).
+- 결과가 없어도 빈 목록과 200입니다. 거절된 요청은 `reason`에 사유가 들어가고, 아직 처리되지 않았으면 `decidedBy`, `decidedAt`, `reason`이 null입니다.
+
+### 승인, 거절, 취소
+```http
+POST /api/approvals/1/approve
+Authorization: Bearer <accessToken>
+```
+- 승인하면 플레이어에 변경을 적용하고 변경 이력을 남기며, 요청은 `APPROVED`가 됩니다. 이 세 가지는 한 트랜잭션입니다.
+- 승인할 때 플레이어가 이미 그 상태이거나 재화가 모자라면 409이고, 요청은 `PENDING`으로 남습니다(요청자가 취소하거나 승인자가 거절해 정리합니다).
+- 거절은 본문 `{ "reason": "..." }`로 사유를 줄 수 있습니다(선택, 200자 이하). 본문이 없어도 됩니다. 거절과 취소는 플레이어와 변경 이력을 건드리지 않습니다.
+- 두 사람이 같은 요청을 동시에 처리하면 먼저 끝낸 쪽만 반영되고 나머지는 409입니다.
+
+### 변경 이력 조회
+```http
+GET /api/players/7/audit-logs?page=0&size=20
+```
+```json
+{
+  "items": [
+    { "targetPlayerId": 7, "operatorId": 3, "operatorLoginId": "operator01",
+      "approvedBy": 4, "approvedByLoginId": "supervisor01",
+      "field": "gems", "beforeValue": "560", "afterValue": "360", "changedAt": "2026-12-01T09:00:00.123Z" }
+  ],
+  "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
+}
+```
+- 최근 변경이 먼저 나옵니다. 승인을 거친 변경(`status`, `gems`)은 `operatorId`가 요청자이고 `approvedBy`가 승인자입니다. 바로 수정하는 닉네임 변경은 `approvedBy`가 null입니다.
+- 이력이 없으면 빈 목록과 200이고, 없는 플레이어는 404입니다.
+- 이 응답에는 운영자의 로그인 ID가 들어 있어서, 변경 이력을 볼 수 있는 `VIEWER`도 다른 운영자의 로그인 ID를 볼 수 있습니다.
+
+### 오류 응답 형식
+모든 오류는 RFC 9457 `application/problem+json` 형식이고, 이 프로젝트가 정한 `code` 필드가 붙습니다.
+```json
+{ "type": "about:blank", "title": "Forbidden", "status": 403, "detail": "Access denied",
+  "code": "ACCESS_DENIED", "requiredGroup": "APPROVAL_DECIDE" }
+```
+
+| 상태 | `code` | 언제 |
+| --- | --- | --- |
+| 400 | `INVALID_INPUT` | 필수 값 누락, 형식 오류, 모르는 필드, 범위를 벗어난 값, 깨진 JSON |
+| 401 | `AUTHENTICATION_FAILED` | 로그인 실패, 토큰이 없거나 만료됨 |
+| 403 | `ACCESS_DENIED` | 그 API 그룹을 쓸 수 없음 (`requiredGroup`으로 필요한 그룹만 알림), 남의 요청 취소, 그룹에 연결되지 않은 `/api` 경로나 메서드 (`requiredGroup` 없음) |
+| 404 | `NOT_FOUND` | 없는 플레이어, 없는 승인 요청 |
+| 409 | `CONFLICT` | 이미 처리된 요청, 자기 요청 승인, 적용할 수 없는 변경, 동시 수정 |
+| 500 | `INTERNAL_ERROR` | 예상하지 못한 오류. 내용은 응답에 싣지 않고 서버 로그에만 남김 |
+
+403 응답은 필요한 그룹 이름만 알리고, 어떤 레벨이 그 그룹을 쓸 수 있는지 같은 정책의 내부 구조는 알리지 않습니다.
+
+## 6. 설계 판단
+
+### 인증 방식과 만료 정책
+- 로그인하면 임의의 32바이트 토큰을 발급하고 `Authorization: Bearer` 헤더로 받습니다. 서버는 토큰 원본이 아니라 SHA-256 해시만 메모리에 저장합니다. 토큰은 이미 예측할 수 없는 값이라 암호처럼 느린 해시(BCrypt)는 필요 없고, 요청마다 쓰이므로 빠른 해시를 골랐습니다. 운영자 암호는 BCrypt 해시로만 저장합니다.
+- 만료는 두 가지입니다. 마지막으로 쓴 뒤 30분이 지나면 만료되고(쓸 때마다 연장), 발급 후 8시간이 지나면 계속 쓰고 있어도 만료됩니다. `application.properties`의 `app.auth.token.idle-timeout`, `app.auth.token.max-lifetime`으로 바꿀 수 있습니다.
+- 운영자당 유효한 토큰은 하나입니다. 같은 운영자가 다시 로그인하면 이전 토큰은 폐기되므로, 한 운영자가 여러 기기에서 동시에 로그인할 수 없습니다.
+- 권한은 요청마다 확인합니다. 요청마다 운영자를 다시 읽으므로, 로그인 뒤에 운영자가 `DISABLED`가 되면 가진 토큰도 바로 쓸 수 없습니다.
+
+### 이 방식의 한계
+- 토큰 저장소가 서버 메모리라서 서버를 다시 시작하면 모든 토큰이 사라지고 다시 로그인해야 합니다. 서버를 여러 대로 늘리면 서로의 토큰을 알지 못합니다. 한 대로 도는 샘플에는 충분하다고 보았습니다.
+- 로그인 시도 횟수를 제한하지 않습니다(무차별 대입 방어 없음).
+- 암호 변경 기능이 없습니다.
+
+### 변경 이력은 같은 트랜잭션으로 저장
+플레이어를 바꾸는 쪽(닉네임 수정, 승인)은 플레이어 저장과 이력 저장을 한 트랜잭션으로 묶습니다. 이력 저장이 실패하면 플레이어 변경도 되돌려지므로, 이력 없이 바뀐 플레이어나 반영되지 않았는데 남은 이력이 생기지 않습니다. 롤백은 이력 저장을 일부러 실패시키는 테스트로 확인합니다.
+
+### 승인 흐름
+- 잠금 상태와 재화는 닉네임과 달리 바로 수정할 수 없고 승인 요청을 거쳐야 합니다. 요청, 거절, 취소는 변경 이력에 남기지 않고 승인되어 실제로 값이 바뀔 때만 남깁니다. 승인 요청 자체가 처리 내역(요청자, 처리자, 처리 시각, 사유)을 가집니다.
+- 요청한 뒤 플레이어가 바뀌었을 수 있어서 승인할 때 다시 확인합니다.
+
+### 플레이어 삭제 API를 만들지 않은 이유
+이 샘플은 플레이어를 지우는 API를 범위에 넣지 않았습니다. 변경 이력과 승인 요청이 플레이어를 가리키므로, 지우면 그 기록의 대상이 사라집니다. 필요하다면 삭제 대신 잠금 상태(`LOCKED`)로 다루는 것이 이 샘플의 방식입니다.
+
+### 운영자 레벨 변경 API를 만들지 않은 이유
+- 이 샘플에는 운영자를 만들거나 레벨을 바꾸는 API가 없고, 레벨은 시드 데이터로만 정합니다. `SUPERVISOR` 지정은 시스템(API) 밖에서만 하는 것으로 두었습니다.
+- 레벨 변경 규칙은 `PermissionPolicy`에 있습니다. 새 레벨은 자기 레벨보다 아래만 줄 수 있고(`OPERATOR`는 `VIEWER`와 `DISABLED`, `SUPERVISOR`는 `OPERATOR`, `VIEWER`, `DISABLED`), 대상은 자기 레벨 이하여야 합니다. 이 규칙은 단위 테스트로 확인합니다.
+- 상용 서비스라면 레벨 변경을 민감 액션으로 보고 승인 흐름에 포함하는 확장을 고려할 수 있습니다.
+
+### 서버 로그
+- 거부된 요청을 운영하는 쪽이 알 수 있도록 로그에 남깁니다. 권한 거부는 운영자 ID, 메서드, 경로, 필요한 그룹을, 로그인 실패는 실패 종류를 남기고, 둘 다 클라이언트 주소(연결된 실제 주소)를 함께 남깁니다. `X-Forwarded-For` 같은 헤더는 클라이언트가 마음대로 보낼 수 있어 읽지 않습니다.
+- 토큰, 암호, 쿼리 문자열, 요청 본문, 입력한 로그인 ID는 로그에 남기지 않습니다(값에 줄바꿈을 섞어 로그를 위조하거나 개인 정보가 남는 것을 막기 위해서입니다).
+- 클라이언트 주소는 개인 정보일 수 있습니다. 이 샘플은 로그를 파일로 보관하거나 지우는 정책을 두지 않았고(콘솔 출력만), 상용이라면 보관 기간과 삭제 기준을 정해야 합니다.
+
+## 9. 실행 및 테스트 방법
 
 ### 기술 구성
 - Java 25 (LTS)
 - Spring Boot 4.0.0
+- SQLite (파일 DB)
 - Maven Wrapper (Maven 3.9.12)
 
 ### 실행
@@ -36,18 +266,31 @@ JDK 25가 필요하며, Maven Wrapper를 처음 실행할 때는 인터넷 연�
 ```powershell
 $env:JAVA_HOME = 'C:\Java\jdk-25' # JDK 설치 경로에 맞게 변경
 $env:Path = "$env:JAVA_HOME\bin;$env:Path"
-.\mvnw.cmd spring-boot:run
+.\scripts\run-dev.ps1
 ```
 
-`java -version`이 25로 나오면 환경 변수 설정은 생략해도 됩니다.
+`java -version`이 25로 나오면 환경 변수 설정은 생략해도 됩니다. `run-dev.ps1`은 개발(`dev`) 프로파일로 서버를 띄웁니다. `-ResetDb`를 주면 시작할 때 테이블을 지우고 다시 만듭니다.
 
-macOS / Linux에서는 `./mvnw spring-boot:run`을 사용합니다.
+macOS / Linux에서는 `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev`를 사용합니다. 기본 포트는 8080이고, 종료하려면 Ctrl+C를 누릅니다.
 
-기본 포트는 8080이며, 종료하려면 Ctrl+C를 누릅니다. 아직 API 엔드포인트가 없어 `http://localhost:8080/`은 404를 반환하는 것이 정상입니다.
+### 샘플 계정
+`dev` 프로파일로 시작하면 가상의 운영자 4명과 플레이어 12명이 들어갑니다. 이미 있는 데이터는 건드리지 않습니다.
+
+| 로그인 ID | 레벨 |
+| --- | --- |
+| `disabled01` | `DISABLED` |
+| `viewer01` | `VIEWER` |
+| `operator01` | `OPERATOR` |
+| `supervisor01` | `SUPERVISOR` |
+
+네 계정의 암호는 `application-dev.properties`의 `app.dev.operator-password`에 공개된 로컬 개발 전용 값입니다. 다른 사람이 접근할 수 있는 곳에 `dev` 서버를 띄운다면 `--app.dev.operator-password=...` 옵션으로 바꿔야 합니다. `dev` 프로파일을 켜지 않으면 계정이 하나도 없어 로그인할 수 없습니다.
+
+### 요청 보내 보기
+IntelliJ HTTP Client로 [http/api.http](http/api.http)를 열어 위에서부터 실행하면 로그인부터 승인 흐름까지 따라 해 볼 수 있습니다. 로그인 응답의 토큰은 스크립트가 자동으로 저장해 다음 요청에 씁니다. 기본 주소와 샘플 암호는 `http/http-client.env.json`에 있습니다.
 
 ### 테스트
 ```powershell
 .\mvnw.cmd test
 ```
 
-현재는 도메인 모델의 입력 검증과 운영자 레벨별 권한 정책을 JUnit 5로 검증하는 단위 테스트가 있습니다.
+도메인 모델과 권한 정책의 단위 테스트, 저장소 테스트, 컨트롤러 테스트, 로그인으로 받은 실제 토큰을 쓰는 통합 테스트가 있습니다.
