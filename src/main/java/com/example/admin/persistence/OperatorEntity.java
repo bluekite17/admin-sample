@@ -25,7 +25,7 @@ public class OperatorEntity
     @Column(nullable = false, length = 100)
     private String passwordHash;
 
-    // 레벨은 선언 순서가 아니라 변환기가 정한 10단위 코드(0, 10, 20, 30)로 저장한다.
+    // 레벨은 선언 순서가 아니라 OperatorLevel이 정한 10단위 코드(0, 10, 20, 30)로 저장한다.
     @Convert(converter = OperatorLevelConverter.class)
     @Column(nullable = false)
     private OperatorLevel level;

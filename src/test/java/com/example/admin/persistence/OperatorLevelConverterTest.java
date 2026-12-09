@@ -38,6 +38,15 @@ class OperatorLevelConverterTest
     }
 
     @Test
+    @DisplayName("레벨은 선언 순서대로 코드도 커진다 (compareTo로 높낮이를 비교하기 때문)")
+    void codesFollowDeclarationOrder()
+    {
+        var codes = java.util.Arrays.stream(OperatorLevel.values()).map(OperatorLevel::code).toList();
+
+        assertThat(codes).isSorted().doesNotHaveDuplicates();
+    }
+
+    @Test
     @DisplayName("모르는 코드를 읽으면 예외가 난다")
     void unknownCodeIsRejected()
     {

@@ -30,7 +30,7 @@ import java.time.Instant;
  * <p>상태(요청 상태와 새 플레이어 상태)는 플레이어 테이블과 같게 enum 선언 순서(ordinal)의 숫자로 저장한다.
  * 저장된 데이터의 뜻이 달라지므로 {@link ApprovalStatus}와 {@link PlayerStatus}의 값을 중간에 끼워 넣거나
  * 순서를 바꾸지 않고, 새 값은 맨 뒤에 추가한다. 요청 종류는 순서와 무관한 코드로 저장한다
- * ({@link ApprovalTypeConverter}에서 수정 대상 컨텐츠별로 100 단위 구간을 나눈다).
+ * ({@link com.example.admin.domain.model.ApprovalType}에서 수정 대상 컨텐츠별로 100 단위 구간을 나눈다).
  */
 @Entity
 @Table(name = "approval_requests")
