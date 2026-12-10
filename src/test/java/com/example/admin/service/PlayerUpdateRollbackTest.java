@@ -6,7 +6,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 
+import com.example.admin.domain.model.Operator;
+import com.example.admin.domain.model.OperatorLevel;
 import com.example.admin.domain.model.Player;
+import com.example.admin.persistence.OperatorEntity;
+import com.example.admin.persistence.OperatorRepository;
 import com.example.admin.domain.model.PlayerStatus;
 import com.example.admin.persistence.AuditLogEntity;
 import com.example.admin.persistence.AuditLogRepository;
@@ -43,6 +47,9 @@ class PlayerUpdateRollbackTest
     @Autowired
     private PlayerRepository playerRepository;
 
+    @Autowired
+    private OperatorRepository operatorRepository;
+
     // 실제 저장소를 감싼 스파이. 평소에는 진짜로 저장하고, 테스트가 정할 때만 실패시킨다.
     @MockitoSpyBean
     private AuditLogRepository auditLogRepository;
@@ -51,8 +58,11 @@ class PlayerUpdateRollbackTest
     void setUp()
     {
         reset(auditLogRepository);
+        // 이력과 요청을 먼저 지우고, 운영자와 플레이어를 나중에 지운다.
         auditLogRepository.deleteAllInBatch();
         playerRepository.deleteAllInBatch();
+        operatorRepository.deleteAllInBatch();
+        operatorRepository.save(OperatorEntity.from(new Operator(OPERATOR_ID, "operator01", "hash", OperatorLevel.OPERATOR)));
         playerRepository.save(PlayerEntity.from(
                 new Player(7, "SilentFox", PlayerStatus.ACTIVE, 1200, CREATED, CREATED)));
     }

@@ -4,9 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.admin.domain.model.ApprovalRequest;
 import com.example.admin.domain.model.ApprovalStatus;
+import com.example.admin.domain.model.Operator;
+import com.example.admin.domain.model.OperatorLevel;
 import com.example.admin.domain.model.PlayerStatus;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,7 +35,21 @@ class ApprovalRequestPersistenceTest
     private ApprovalRequestRepository repository;
 
     @Autowired
+    private OperatorRepository operatorRepository;
+
+    @Autowired
     private EntityManager entityManager;
+
+    // 요청에 쓰는 운영자(요청자 3, 처리자 4와 5)가 있어야 서비스 조회에서 로그인 ID가 붙는다. 플레이어는
+    // 번호로만 가리키므로 저장해 둘 필요가 없다.
+    @BeforeEach
+    void saveReferences()
+    {
+        operatorRepository.save(OperatorEntity.from(new Operator(3, "operator01", "hash", OperatorLevel.OPERATOR)));
+        operatorRepository.save(OperatorEntity.from(new Operator(4, "supervisor01", "hash", OperatorLevel.SUPERVISOR)));
+        operatorRepository.save(OperatorEntity.from(new Operator(5, "supervisor02", "hash", OperatorLevel.SUPERVISOR)));
+        flushAndClear();
+    }
 
     /** 변경 내용을 DB에 내보내고 1차 캐시를 비워, 다음 조회가 실제로 DB에서 읽게 한다. */
     private void flushAndClear()

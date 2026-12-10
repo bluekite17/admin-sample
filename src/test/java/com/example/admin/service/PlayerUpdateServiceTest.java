@@ -5,7 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.admin.domain.exception.DomainException;
 import com.example.admin.domain.exception.ErrorCode;
+import com.example.admin.domain.model.Operator;
+import com.example.admin.domain.model.OperatorLevel;
 import com.example.admin.domain.model.Player;
+import com.example.admin.persistence.OperatorEntity;
+import com.example.admin.persistence.OperatorRepository;
 import com.example.admin.domain.model.PlayerStatus;
 import com.example.admin.domain.model.AuditLogEntry;
 import com.example.admin.persistence.AuditLogEntity;
@@ -48,13 +52,21 @@ class PlayerUpdateServiceTest
     private AuditLogRepository auditLogRepository;
 
     @Autowired
+    private OperatorRepository operatorRepository;
+
+    @Autowired
     private EntityManager entityManager;
 
     @BeforeEach
     void savePlayer()
     {
-        playerRepository.deleteAllInBatch();
+        // 이력과 요청을 먼저 지우고, 운영자와 플레이어를 나중에 지운다.
         auditLogRepository.deleteAllInBatch();
+        playerRepository.deleteAllInBatch();
+        operatorRepository.deleteAllInBatch();
+        operatorRepository.save(OperatorEntity.from(new Operator(OPERATOR_ID, "operator01", "hash", OperatorLevel.OPERATOR)));
+        // 다른 운영자가 수정하는 테스트용
+        operatorRepository.save(OperatorEntity.from(new Operator(4, "supervisor01", "hash", OperatorLevel.SUPERVISOR)));
         playerRepository.saveAndFlush(PlayerEntity.from(
                 new Player(7, "SilentFox", PlayerStatus.LOCKED, 1200, CREATED, UPDATED)));
     }

@@ -8,7 +8,11 @@ import static org.mockito.Mockito.reset;
 
 import com.example.admin.domain.model.ApprovalRequest;
 import com.example.admin.domain.model.ApprovalStatus;
+import com.example.admin.domain.model.Operator;
+import com.example.admin.domain.model.OperatorLevel;
 import com.example.admin.domain.model.Player;
+import com.example.admin.persistence.OperatorEntity;
+import com.example.admin.persistence.OperatorRepository;
 import com.example.admin.domain.model.PlayerStatus;
 import com.example.admin.persistence.ApprovalRequestEntity;
 import com.example.admin.persistence.ApprovalRequestRepository;
@@ -48,6 +52,9 @@ class ApprovalApproveRollbackTest
     @Autowired
     private PlayerRepository playerRepository;
 
+    @Autowired
+    private OperatorRepository operatorRepository;
+
     @MockitoSpyBean
     private AuditLogRepository auditLogRepository;
 
@@ -57,9 +64,13 @@ class ApprovalApproveRollbackTest
     void setUp()
     {
         reset(auditLogRepository);
+        // 이력과 요청을 먼저 지우고, 운영자와 플레이어를 나중에 지운다.
         approvalRepository.deleteAllInBatch();
         auditLogRepository.deleteAllInBatch();
         playerRepository.deleteAllInBatch();
+        operatorRepository.deleteAllInBatch();
+        operatorRepository.save(OperatorEntity.from(new Operator(3, "operator01", "hash", OperatorLevel.OPERATOR)));
+        operatorRepository.save(OperatorEntity.from(new Operator(4, "supervisor01", "hash", OperatorLevel.SUPERVISOR)));
         playerRepository.save(PlayerEntity.from(new Player(7, "SilentFox", PlayerStatus.ACTIVE, 100, CREATED, CREATED)));
         requestId = approvalRepository.save(ApprovalRequestEntity.from(
                 ApprovalRequest.gemsAdjust(3, 7, -40, REQUESTED))).getId();

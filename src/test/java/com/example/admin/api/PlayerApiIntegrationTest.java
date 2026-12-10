@@ -8,10 +8,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.example.admin.domain.model.Operator;
 import com.example.admin.domain.model.OperatorLevel;
 import com.example.admin.domain.model.Player;
 import com.example.admin.domain.model.PlayerStatus;
 import com.example.admin.persistence.AuditLogRepository;
+import com.example.admin.persistence.OperatorEntity;
+import com.example.admin.persistence.OperatorRepository;
 import com.example.admin.persistence.PlayerEntity;
 import com.example.admin.persistence.PlayerRepository;
 import java.time.Instant;
@@ -51,12 +54,19 @@ class PlayerApiIntegrationTest
     @Autowired
     private AuditLogRepository auditLogRepository;
 
+    @Autowired
+    private OperatorRepository operatorRepository;
+
     // @SpringBootTest는 테스트가 끝나도 되돌리지 않으므로, 매번 비우고 같은 데이터로 시작한다.
     @BeforeEach
     void saveSamples()
     {
-        playerRepository.deleteAllInBatch();
+        // 이력을 먼저 지우고, 닉네임 수정 이력에 남는 운영자(@WithOperator의 1번과 3번)를 저장한다.
         auditLogRepository.deleteAllInBatch();
+        playerRepository.deleteAllInBatch();
+        operatorRepository.deleteAllInBatch();
+        operatorRepository.save(OperatorEntity.from(new Operator(1, "viewer01", "hash", OperatorLevel.VIEWER)));
+        operatorRepository.save(OperatorEntity.from(new Operator(3, "operator01", "hash", OperatorLevel.OPERATOR)));
         save(1, "SilentFox", PlayerStatus.ACTIVE, 1200, CREATED, UPDATED);
         save(2, "silentOwl", PlayerStatus.LOCKED, 0, CREATED, CREATED);
         save(3, "PixelFox", PlayerStatus.ACTIVE, 99, CREATED, CREATED);

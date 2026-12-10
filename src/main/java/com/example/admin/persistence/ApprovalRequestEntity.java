@@ -12,6 +12,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
@@ -33,7 +34,10 @@ import java.time.Instant;
  * ({@link com.example.admin.domain.model.ApprovalType}에서 수정 대상 컨텐츠별로 100 단위 구간을 나눈다).
  */
 @Entity
-@Table(name = "approval_requests")
+@Table(name = "approval_requests", indexes = {
+        // 상태로 거르고 최근 순으로 읽는 목록 조회(ApprovalService.getApprovals)에 맞춘다.
+        @Index(name = "idx_approval_requests_status_requested_at", columnList = "status, requested_at")
+})
 public class ApprovalRequestEntity
 {
     @Id
@@ -47,10 +51,13 @@ public class ApprovalRequestEntity
     @Column(nullable = false, columnDefinition = "int")
     private ApprovalType type;
 
-    @Column(nullable = false)
+    // 운영자와 플레이어는 외래 키(FK) 없이 번호로만 가리킨다. 정합성은 DB가 아니라 코드가 지킨다(README 6절).
+    // 운영자 번호는 인증된 토큰에서 오고, 플레이어는 서비스가 있는지 확인하고 쓴다. 컬럼 이름을 직접 적은 것은
+    // 인덱스(@Table)가 이 이름으로 컬럼을 찾기 때문이다.
+    @Column(name = "target_player_id", nullable = false)
     private long targetPlayerId;
 
-    @Column(nullable = false)
+    @Column(name = "requested_by", nullable = false)
     private long requestedBy;
 
     // 종류가 STATUS_CHANGE일 때만 값이 있다. 숫자로 저장한다(위 설명 참고).
@@ -61,13 +68,14 @@ public class ApprovalRequestEntity
     private Long gemsDelta;
 
     @Enumerated(EnumType.ORDINAL)
-    @Column(nullable = false)
+    @Column(name = "status", nullable = false)
     private ApprovalStatus status;
 
-    @Column(nullable = false)
+    @Column(name = "requested_at", nullable = false)
     private Instant requestedAt;
 
     // 처리 전(PENDING)에는 비어 있다.
+    @Column(name = "decided_by")
     private Long decidedBy;
 
     private Instant decidedAt;

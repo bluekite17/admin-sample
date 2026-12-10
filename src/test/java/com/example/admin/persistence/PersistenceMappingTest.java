@@ -127,10 +127,22 @@ class PersistenceMappingTest
                 .hasMessageContaining("UNIQUE constraint failed");
     }
 
+    /**
+     * 이력이 가리키는 운영자(1, 승인자 4)를 저장한다.
+     * 플레이어는 번호로만 가리키므로 저장해 둘 필요가 없다.
+     */
+    private void saveAuditReferences()
+    {
+        operatorRepository.save(OperatorEntity.from(new Operator(1, "operator01", "hash", OperatorLevel.OPERATOR)));
+        operatorRepository.save(OperatorEntity.from(new Operator(4, "supervisor01", "hash", OperatorLevel.SUPERVISOR)));
+        flushAndClear();
+    }
+
     @Test
     @DisplayName("변경 이력은 저장할 때 번호가 붙고, 다시 읽으면 도메인 모델이 같다")
     void auditLogRoundTrip()
     {
+        saveAuditReferences();
         AuditLogEntry entry = new AuditLogEntry(1, 2, CREATED, "nickname", "hero", "legend");
 
         AuditLogEntity saved = auditLogRepository.save(AuditLogEntity.from(entry));
@@ -145,6 +157,7 @@ class PersistenceMappingTest
     @DisplayName("승인을 거친 변경 이력은 승인한 운영자도 저장했다가 다시 읽는다")
     void auditLogWithApproverRoundTrip()
     {
+        saveAuditReferences();
         AuditLogEntry entry = new AuditLogEntry(1, 2, CREATED, "gems", "100", "200", 4L);
 
         Long id = auditLogRepository.save(AuditLogEntity.from(entry)).getId();
@@ -158,6 +171,7 @@ class PersistenceMappingTest
     @DisplayName("변경 이력의 번호는 저장할 때마다 새로 붙는다")
     void auditLogIdsAreGenerated()
     {
+        saveAuditReferences();
         AuditLogEntry entry = new AuditLogEntry(1, 2, CREATED, "nickname", "a", "b");
 
         AuditLogEntity first = auditLogRepository.save(AuditLogEntity.from(entry));

@@ -62,9 +62,10 @@ class AuditLogApiIntegrationTest
     @BeforeEach
     void setUp()
     {
-        operatorRepository.deleteAllInBatch();
-        playerRepository.deleteAllInBatch();
+        // 이력과 요청을 먼저 지우고, 운영자와 플레이어를 나중에 지운다.
         auditLogRepository.deleteAllInBatch();
+        playerRepository.deleteAllInBatch();
+        operatorRepository.deleteAllInBatch();
         save(1, "disabled01", OperatorLevel.DISABLED);
         save(2, "viewer01", OperatorLevel.VIEWER);
         save(3, "operator01", OperatorLevel.OPERATOR);

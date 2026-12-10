@@ -70,6 +70,7 @@ class ApprovalServiceTest
         playerRepository.deleteAllInBatch();
         operatorRepository.deleteAllInBatch();
         operatorRepository.save(OperatorEntity.from(new Operator(OPERATOR_ID, "operator01", "hash", OperatorLevel.OPERATOR)));
+        operatorRepository.save(OperatorEntity.from(new Operator(4, "supervisor01", "hash", OperatorLevel.SUPERVISOR)));
         playerRepository.save(PlayerEntity.from(new Player(7, "SilentFox", PlayerStatus.ACTIVE, 100, CREATED, CREATED)));
     }
 
@@ -568,6 +569,7 @@ class ApprovalServiceTest
         assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.approve(APPROVER_ID, 0));
         assertDomainError(ErrorCode.INVALID_INPUT, () -> approvalService.approve(APPROVER_ID, -1));
 
+        // 플레이어는 고객 데이터라서 요청이 가리키는 플레이어가 나중에 없어질 수 있다(외래 키 없이 번호로만 가리킨다).
         long orphan = saved(ApprovalRequest.gemsAdjust(OPERATOR_ID, 888, 10, T0)).id();
         assertDomainError(ErrorCode.NOT_FOUND, () -> approvalService.approve(APPROVER_ID, orphan));
         assertThat(storedRequest(orphan).status()).isEqualTo(ApprovalStatus.PENDING);
