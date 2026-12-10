@@ -75,6 +75,10 @@ class SchemaTest
     {
         assertThat(indexColumns("idx_audit_logs_target_player_changed_at"))
                 .containsExactly("target_player_id", "changed_at");
+        // 전체 이력 검색: 운영자별 최근 순, 기간만 준 최근 순
+        assertThat(indexColumns("idx_audit_logs_operator_changed_at"))
+                .containsExactly("operator_id", "changed_at");
+        assertThat(indexColumns("idx_audit_logs_changed_at")).containsExactly("changed_at");
         assertThat(indexColumns("idx_approval_requests_status_requested_at"))
                 .containsExactly("status", "requested_at");
     }

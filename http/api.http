@@ -270,6 +270,42 @@ Authorization: Bearer {{accessToken}}
 ### 6-7. 토큰 없이 조회 -> 401
 GET {{baseUrl}}/api/players/2/audit-logs
 
+### 6-8. 전체 변경 이력 검색 (플레이어를 가리지 않음) -> 200
+### 조건은 모두 선택이다: operatorId(변경한 운영자), targetPlayerId, field(nickname, status, gems), from(이상), to(미만).
+### 시각은 UTC ISO-8601이고 최근 변경이 먼저 나온다. VIEWER도 읽을 수 있다(AUDIT_LOG_READ).
+GET {{baseUrl}}/api/audit-logs
+Authorization: Bearer {{accessToken}}
+
+> {%
+    client.test("전체 이력 검색 성공 (200)", function () {
+        client.assert(response.status === 200, "Expected 200 but got " + response.status);
+        client.assert(Array.isArray(response.body.items), "items should be an array");
+    });
+%}
+
+### 6-9. 한 운영자가 특정 기간에 한 변경 (operatorId + from + to) -> 200
+GET {{baseUrl}}/api/audit-logs?operatorId=3&from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z
+Authorization: Bearer {{accessToken}}
+
+### 6-10. 재화 변경만 (field=gems), 한 페이지에 5건 -> 200
+GET {{baseUrl}}/api/audit-logs?field=gems&page=0&size=5
+Authorization: Bearer {{accessToken}}
+
+### 6-11. 맞는 이력이 없으면 404가 아니라 빈 목록 -> 200 (items=[])
+GET {{baseUrl}}/api/audit-logs?operatorId=9999
+Authorization: Bearer {{accessToken}}
+
+### 6-12. 시각 형식이 잘못됨 -> 400
+GET {{baseUrl}}/api/audit-logs?from=yesterday
+Authorization: Bearer {{accessToken}}
+
+### 6-13. from이 to보다 늦음 -> 400
+GET {{baseUrl}}/api/audit-logs?from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z
+Authorization: Bearer {{accessToken}}
+
+### 6-14. 토큰 없이 검색 -> 401
+GET {{baseUrl}}/api/audit-logs
+
 ### 7. 승인 요청 생성 (POST /api/approvals) --------------------
 ### ※ 먼저 1-2(OPERATOR 로그인) 또는 1-3(SUPERVISOR 로그인)을 실행한 뒤 호출한다. VIEWER는 403이다.
 ### ※ 요청만 만들어지고(PENDING) 플레이어는 바뀌지 않는다. 승인과 적용은 승인 API(이후 단계)에서 한다.

@@ -9,6 +9,7 @@ import com.example.admin.persistence.AuditLogRepository;
 import com.example.admin.persistence.OperatorEntity;
 import com.example.admin.persistence.OperatorRepository;
 import com.example.admin.persistence.PlayerRepository;
+import java.time.Instant;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
@@ -59,10 +60,44 @@ public class AuditLogService
         {
             throw new DomainException(ErrorCode.NOT_FOUND, "Player not found: id=" + playerId);
         }
-        Page<AuditLogEntry> found = auditLogRepository.findByTargetPlayerId(playerId, pageable)
-                .map(AuditLogEntity::toDomain);
+        return withLoginIds(auditLogRepository.findByTargetPlayerId(playerId, pageable));
+    }
 
-        // 이 페이지에 나온 운영자만 한 번에 읽어 로그인 ID를 붙인다(이력마다 따로 읽지 않는다).
+    /**
+     * 플레이어를 가리지 않고 이력 전체에서 찾아 최근 순으로 돌려준다. 조건은 모두 선택이고, null이면 걸지 않는다.
+     * 맞는 이력이 없으면 오류가 아니라 빈 페이지다(조건은 거르는 값이라, 없는 운영자나 플레이어도 404가 아니다).
+     * 검사 순서는 번호와 기간(400), 페이지 입력(400)이다. 변경 항목이 비어 있으면 조건을 걸지 않은 것으로 본다.
+     *
+     * @param operatorId 변경한 운영자(요청자). 승인자로는 찾지 않는다
+     * @param from 이 시각 이상
+     * @param to 이 시각 미만
+     */
+    @Transactional(readOnly = true)
+    public Page<AuditLogView> searchAuditLogs(
+            Long operatorId, Long targetPlayerId, String field, Instant from, Instant to, int page, int size)
+    {
+        if (operatorId != null && operatorId < 1)
+        {
+            throw new DomainException(ErrorCode.INVALID_INPUT, "operatorId must be 1 or greater");
+        }
+        if (targetPlayerId != null && targetPlayerId < 1)
+        {
+            throw new DomainException(ErrorCode.INVALID_INPUT, "targetPlayerId must be 1 or greater");
+        }
+        if (from != null && to != null && from.isAfter(to))
+        {
+            throw new DomainException(ErrorCode.INVALID_INPUT, "from must not be after to");
+        }
+        var pageable = PageRules.pageable(page, size, NEWEST_FIRST);
+        String fieldFilter = field == null || field.isBlank() ? null : field.trim();
+        return withLoginIds(auditLogRepository.search(operatorId, targetPlayerId, fieldFilter, from, to, pageable));
+    }
+
+    /** 이 페이지에 나온 운영자만 한 번에 읽어 로그인 ID를 붙인다(이력마다 따로 읽지 않는다). */
+    private Page<AuditLogView> withLoginIds(Page<AuditLogEntity> entities)
+    {
+        Page<AuditLogEntry> found = entities.map(AuditLogEntity::toDomain);
+
         var ids = found.stream()
                 .flatMap(entry -> java.util.stream.Stream.of(entry.operatorId(), entry.approvedBy()))
                 .filter(java.util.Objects::nonNull)

@@ -16,7 +16,11 @@ import java.time.Instant;
 @Entity
 @Table(name = "audit_logs", indexes = {
         // 한 플레이어의 이력을 최근 순으로 읽는 조회(AuditLogRepository.findByTargetPlayerId)에 맞춘다.
-        @Index(name = "idx_audit_logs_target_player_changed_at", columnList = "target_player_id, changed_at")
+        @Index(name = "idx_audit_logs_target_player_changed_at", columnList = "target_player_id, changed_at"),
+        // 전체 이력 검색(AuditLogRepository.search)에 맞춘다. 운영자별 최근 순과, 기간만 준 최근 순이다.
+        // 플레이어나 변경 항목으로 거르는 조건은 이 둘로 범위를 좁힌 뒤 확인하므로 따로 인덱스를 두지 않는다.
+        @Index(name = "idx_audit_logs_operator_changed_at", columnList = "operator_id, changed_at"),
+        @Index(name = "idx_audit_logs_changed_at", columnList = "changed_at")
 })
 public class AuditLogEntity
 {

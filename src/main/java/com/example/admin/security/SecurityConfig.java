@@ -74,7 +74,8 @@ public class SecurityConfig
                         .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
                         // API 그룹별 접근 제어. 경로와 메서드마다 필요한 그룹을 정하고, 레벨이 그 그룹을 쓸 수 있는지는
                         // PermissionPolicy가 판단한다. 더 좁은 경로를 먼저 적는다(위에서부터 처음 맞는 규칙이 적용된다).
-                        .requestMatchers(HttpMethod.GET, "/api/players/*/audit-logs").access(requires(permissionPolicy, ApiGroup.AUDIT_LOG_READ))
+                        .requestMatchers(HttpMethod.GET, "/api/players/*/audit-logs", "/api/audit-logs")
+                                .access(requires(permissionPolicy, ApiGroup.AUDIT_LOG_READ))
                         .requestMatchers(HttpMethod.GET, "/api/players", "/api/players/*").access(requires(permissionPolicy, ApiGroup.PLAYER_READ))
                         .requestMatchers(HttpMethod.PUT, "/api/players/*").access(requires(permissionPolicy, ApiGroup.PLAYER_UPDATE))
                         .requestMatchers(HttpMethod.POST, "/api/approvals").access(requires(permissionPolicy, ApiGroup.APPROVAL_REQUEST))
