@@ -434,17 +434,19 @@ class ApprovalApiIntegrationTest
     }
 
     @Test
-    @DisplayName("SUPERVISOR도 자기가 만든 요청은 승인할 수 없다(409)")
-    void supervisorCannotApproveOwnRequest() throws Exception
+    @DisplayName("SUPERVISOR는 자기가 만든 요청도 승인할 수 있다(자기전결)")
+    void supervisorCanApproveOwnRequest() throws Exception
     {
         long id = createAs("supervisor01", LOCK_PLAYER_7);
 
         mockMvc.perform(approve("supervisor01", id))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("CONFLICT"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.requestedByLoginId").value("supervisor01"))
+                .andExpect(jsonPath("$.decidedByLoginId").value("supervisor01"));
 
-        assertThat(playerRepository.findById(7L).orElseThrow().toDomain().status()).isEqualTo(PlayerStatus.ACTIVE);
-        assertThat(auditLogRepository.count()).isZero();
+        assertThat(playerRepository.findById(7L).orElseThrow().toDomain().status()).isEqualTo(PlayerStatus.LOCKED);
+        assertThat(auditLogRepository.count()).isEqualTo(1);
     }
 
     @Test

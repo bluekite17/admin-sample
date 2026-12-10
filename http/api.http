@@ -490,7 +490,7 @@ GET {{baseUrl}}/api/approvals
 ### ※ 승인할 요청은 OPERATOR로 만든다(1-2 로그인 후 7번). 본문은 없다.
 ### ※ 승인하면 한 번에 (1) 요청이 APPROVED가 되고 (2) 플레이어에 변경이 적용되고 (3) 변경 이력이 남는다.
 ###    이력에는 요청한 운영자와 승인한 운영자가 함께 기록된다(6-1로 확인).
-### ※ 요청을 만든 본인은 자기 요청을 승인할 수 없다(409). 이미 처리된 요청도 다시 처리할 수 없다(409).
+### ※ SUPERVISOR는 자기가 만든 요청도 승인할 수 있다(자기전결). 이미 처리된 요청은 다시 처리할 수 없다(409).
 
 ### 9-1. 승인 요청 승인 (ID=1) -> 200, status=APPROVED
 ### 확인: 8-5로 요청, 3-6(ID=1)으로 플레이어, 6-1 형식(/api/players/1/audit-logs)으로 이력을 본다.
@@ -522,8 +522,9 @@ Authorization: Bearer {{accessToken}}
 GET {{baseUrl}}/api/players/1/audit-logs
 Authorization: Bearer {{accessToken}}
 
-### 9-5. SUPERVISOR가 만든 요청을 SUPERVISOR가 승인 -> 409 (자기 요청 승인 불가)
+### 9-5. SUPERVISOR가 만든 요청을 SUPERVISOR가 승인 -> 200, status=APPROVED (자기전결)
 ### 먼저 SUPERVISOR 토큰으로 7-3을 실행해 요청을 만들고, 그 ID를 아래에 넣는다.
+### 이력(6-1 형식)에는 요청자와 승인자가 같은 운영자로 남는다.
 POST {{baseUrl}}/api/approvals/3/approve
 Authorization: Bearer {{accessToken}}
 

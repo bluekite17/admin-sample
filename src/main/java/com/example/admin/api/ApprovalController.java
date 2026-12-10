@@ -67,8 +67,8 @@ public class ApprovalController
 
     /**
      * 승인 요청을 승인하고 요청한 변경을 플레이어에 적용한다. 본문은 없다. 승인된 요청을 200으로 돌려준다.
-     * SUPERVISOR만 쓸 수 있다(APPROVAL_DECIDE 그룹, SecurityConfig). 요청한 본인은 자기 요청을 승인할 수 없고(409),
-     * 이미 처리된 요청도 다시 처리할 수 없다(409). 플레이어가 요청한 뒤에 바뀌어 적용할 수 없는 경우도 409이고,
+     * SUPERVISOR만 쓸 수 있다(APPROVAL_DECIDE 그룹, SecurityConfig). 요청한 본인이 SUPERVISOR이면 자기 요청도 승인할 수 있고(자기전결),
+     * 이미 처리된 요청은 다시 처리할 수 없다(409). 플레이어가 요청한 뒤에 바뀌어 적용할 수 없는 경우도 409이고,
      * 그때 요청은 PENDING으로 남는다. 승인한 운영자는 토큰으로 확인된 로그인 사용자이다.
      */
     @PostMapping("/{approvalId}/approve")

@@ -124,10 +124,14 @@ class ApprovalRequestTest
     }
 
     @Test
-    @DisplayName("요청한 본인은 자기 요청을 승인할 수 없다")
-    void cannotApproveOwnRequest()
+    @DisplayName("요청한 본인도 자기 요청을 승인할 수 있다(자기전결)")
+    void requesterMayApproveOwnRequest()
     {
-        assertDomainError(ErrorCode.CONFLICT, () -> pendingStatusChange().approve(REQUESTER, T1));
+        ApprovalRequest approved = pendingStatusChange().approve(REQUESTER, T1);
+
+        assertThat(approved.status()).isEqualTo(ApprovalStatus.APPROVED);
+        assertThat(approved.requestedBy()).isEqualTo(REQUESTER);
+        assertThat(approved.decidedBy()).isEqualTo(REQUESTER);
     }
 
     @Test
@@ -164,7 +168,7 @@ class ApprovalRequestTest
     @DisplayName("거절한 운영자가 요청한 본인이어도 거절 자체는 할 수 있다")
     void requesterMayReject()
     {
-        // 자기 요청을 승인하는 것만 막는다. 본인 요청을 거두려면 취소가 맞지만 거절을 막을 이유는 없다.
+        // 승인과 마찬가지로 요청한 본인이 거절해도 된다(자기전결). 취소는 요청한 본인만 할 수 있다.
         assertThat(pendingStatusChange().reject(REQUESTER, null, T1).status()).isEqualTo(ApprovalStatus.REJECTED);
     }
 

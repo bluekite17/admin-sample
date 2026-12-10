@@ -80,16 +80,14 @@ public record ApprovalRequest(
     }
 
     /**
-     * 승인한 새 요청을 돌려준다. 이미 끝난 요청이면 CONFLICT이고, 요청한 본인은 승인할 수 없다(CONFLICT).
+     * 승인한 새 요청을 돌려준다. 이미 끝난 요청이면 CONFLICT이다.
      * 승인할 수 있는 레벨인지는 권한 검사(SUPERVISOR)에서 이미 걸러지므로 여기서 다시 보지 않는다.
+     * 요청한 본인이 승인해도 된다(자기전결). 승인 권한이 있는 SUPERVISOR는 자기 요청도 결정할 수 있고,
+     * 권한이 없는 레벨은 요청만 할 수 있어서 요청과 승인의 분리는 레벨로 이루어진다.
      */
     public ApprovalRequest approve(long operatorId, Instant now)
     {
         requirePending();
-        if (operatorId == requestedBy)
-        {
-            throw new DomainException(ErrorCode.CONFLICT, "The requester cannot approve their own request");
-        }
         return decided(ApprovalStatus.APPROVED, operatorId, now, null);
     }
 

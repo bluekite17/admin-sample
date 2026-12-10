@@ -457,17 +457,17 @@ class ApprovalServiceTest
     }
 
     @Test
-    @DisplayName("요청한 본인은 자기 요청을 승인할 수 없고 아무것도 바뀌지 않는다")
-    void cannotApproveOwnRequest()
+    @DisplayName("요청한 본인도 자기 요청을 승인할 수 있고 요청자와 승인자가 같게 기록된다(자기전결)")
+    void requesterMayApproveOwnRequest()
     {
-        Player before = storedPlayer();
         long id = pendingGems(10);
 
-        assertDomainError(ErrorCode.CONFLICT, () -> approvalService.approve(OPERATOR_ID, id));
+        approvalService.approve(OPERATOR_ID, id);
 
-        assertThat(storedPlayer()).isEqualTo(before);
-        assertThat(storedRequest(id).status()).isEqualTo(ApprovalStatus.PENDING);
-        assertThat(audits()).isEmpty();
+        assertThat(storedPlayer().gems()).isEqualTo(110);
+        assertThat(storedRequest(id).status()).isEqualTo(ApprovalStatus.APPROVED);
+        assertThat(audits()).containsExactly(
+                new AuditLogEntry(OPERATOR_ID, 7, FixedClockConfig.NOW, "gems", "100", "110", OPERATOR_ID));
     }
 
     @Test
