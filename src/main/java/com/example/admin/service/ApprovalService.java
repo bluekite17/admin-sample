@@ -109,7 +109,8 @@ public class ApprovalService
      * 재화가 모자란 경우) 적용할 때 다시 확인하고, 적용할 수 없으면 요청은 PENDING으로 남겨 둔다.
      *
      * <p>변경 이력에는 변경을 요청한 운영자와 승인한 운영자를 함께 기록한다. 이력의 시각은 요청의 처리 시각과 같다.
-     * 같은 요청을 동시에 처리하면 낙관적 잠금으로 먼저 끝낸 쪽만 반영되고 나머지는 409로 실패한다.
+     * 같은 요청을 동시에 처리하거나, 같은 플레이어를 다른 요청이 동시에 바꾸면(다른 승인, 닉네임 수정)
+     * 낙관적 잠금으로 먼저 끝낸 쪽만 반영되고 나머지는 409로 실패한다.
      *
      * @param operatorId 승인하는 운영자. 토큰으로 확인된 로그인 사용자이다.
      */
@@ -133,7 +134,10 @@ public class ApprovalService
         // 플레이어를 건드리기 전에 끝난다.
         entity.updateFrom(approved);
         approvalRepository.saveAndFlush(entity);
-        playerRepository.save(PlayerEntity.from(after));
+        // 읽어 온 플레이어에 반영해서 저장한다. 읽은 뒤 다른 요청(다른 승인이나 닉네임 수정)이 먼저 바꿨다면
+        // 버전이 달라 여기서 실패하고, 위의 요청 처리와 함께 모두 되돌려진다(재화 증감이 서로 덮어쓰지 않는다).
+        playerEntity.updateFrom(after);
+        playerRepository.saveAndFlush(playerEntity);
         auditLogRepository.save(AuditLogEntity.from(auditEntry));
         return toView(approved);
     }

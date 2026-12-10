@@ -8,6 +8,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.time.Instant;
 
 /**
@@ -39,6 +40,12 @@ public class PlayerEntity
     @Column(nullable = false)
     private Instant updatedAt;
 
+    // 낙관적 잠금용 버전. 행을 바꿀 때마다 1씩 늘어난다. 읽은 뒤 다른 요청이 먼저 바꾼 행을 덮어쓰려 하면
+    // 저장할 때 실패해서, 재화 증감 같은 "읽고 계산해서 쓰는" 변경이 서로를 덮어쓰는 일(lost update)을 막는다.
+    // 새 행을 만들 때는 비어 있어야 새 행으로 취급되므로 원시 타입이 아니라 Long으로 둔다.
+    @Version
+    private Long version;
+
     // JPA가 객체를 만들 때 쓰는 기본 생성자. 코드에서는 from()으로만 만든다.
     protected PlayerEntity()
     {
@@ -54,6 +61,19 @@ public class PlayerEntity
         entity.createdAt = player.createdAt();
         entity.updatedAt = player.updatedAt();
         return entity;
+    }
+
+    /**
+     * 바뀐 값(닉네임, 상태, 재화, 수정 시각)을 이 행에 반영한다. 읽어 온 엔티티에 반영해서 저장해야 읽을 때의
+     * 버전이 함께 검사된다. {@link #from}으로 새로 만든 엔티티를 저장하면 버전을 알 수 없어 검사가 되지 않는다.
+     * 번호와 만든 시각은 한번 정해지면 바뀌지 않으므로 건드리지 않는다.
+     */
+    public void updateFrom(Player player)
+    {
+        this.nickname = player.nickname();
+        this.status = player.status();
+        this.gems = player.gems();
+        this.updatedAt = player.updatedAt();
     }
 
     /** 저장된 값을 도메인 모델로 바꾼다. 이 과정에서 도메인 규칙이 다시 검증된다. */

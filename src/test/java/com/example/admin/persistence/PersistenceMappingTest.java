@@ -87,7 +87,9 @@ class PersistenceMappingTest
         playerRepository.save(PlayerEntity.from(original));
         flushAndClear();
 
-        playerRepository.save(PlayerEntity.from(original.withNickname("legend", LATER)));
+        PlayerEntity stored = playerRepository.findById(1L).orElseThrow();
+        stored.updateFrom(original.withNickname("legend", LATER));
+        playerRepository.save(stored);
         flushAndClear();
 
         Player loaded = playerRepository.findById(1L).orElseThrow().toDomain();

@@ -465,7 +465,9 @@ class ApprovalApiIntegrationTest
     void conflictWhenPlayerChangedSinceRequest() throws Exception
     {
         long id = createAs("operator01", "{\"type\":\"GEMS_ADJUST\",\"targetPlayerId\":7,\"gemsDelta\":-400}");
-        playerRepository.save(PlayerEntity.from(new Player(7, "SilentFox", PlayerStatus.ACTIVE, 100, CREATED, CREATED)));
+        PlayerEntity stored = playerRepository.findById(7L).orElseThrow();
+        stored.updateFrom(new Player(7, "SilentFox", PlayerStatus.ACTIVE, 100, CREATED, CREATED));
+        playerRepository.save(stored);
 
         mockMvc.perform(approve("supervisor01", id))
                 .andExpect(status().isConflict())

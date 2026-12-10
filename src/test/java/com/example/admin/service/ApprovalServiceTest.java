@@ -502,8 +502,7 @@ class ApprovalServiceTest
     void statusAlreadyChangedSinceRequest()
     {
         long id = pendingStatusChange(PlayerStatus.LOCKED);
-        playerRepository.saveAndFlush(PlayerEntity.from(
-                new Player(7, "SilentFox", PlayerStatus.LOCKED, 100, CREATED, CREATED)));
+        changeStoredPlayer(new Player(7, "SilentFox", PlayerStatus.LOCKED, 100, CREATED, CREATED));
 
         assertDomainError(ErrorCode.CONFLICT, () -> approvalService.approve(APPROVER_ID, id));
 
@@ -516,14 +515,21 @@ class ApprovalServiceTest
     void gemsNoLongerEnoughSinceRequest()
     {
         long id = pendingGems(-80);
-        playerRepository.saveAndFlush(PlayerEntity.from(
-                new Player(7, "SilentFox", PlayerStatus.ACTIVE, 50, CREATED, CREATED)));
+        changeStoredPlayer(new Player(7, "SilentFox", PlayerStatus.ACTIVE, 50, CREATED, CREATED));
 
         assertDomainError(ErrorCode.CONFLICT, () -> approvalService.approve(APPROVER_ID, id));
 
         assertThat(storedPlayer().gems()).isEqualTo(50);
         assertThat(storedRequest(id).status()).isEqualTo(ApprovalStatus.PENDING);
         assertThat(audits()).isEmpty();
+    }
+
+    /** 이미 저장된 플레이어를 읽어서 값을 바꿔 저장한다. 같은 번호의 엔티티를 새로 만들어 저장하면 새 행으로 취급된다. */
+    private void changeStoredPlayer(Player changed)
+    {
+        PlayerEntity stored = playerRepository.findById(changed.id()).orElseThrow();
+        stored.updateFrom(changed);
+        playerRepository.saveAndFlush(stored);
     }
 
     @Test

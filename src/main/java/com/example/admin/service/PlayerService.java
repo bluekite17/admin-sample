@@ -73,7 +73,8 @@ public class PlayerService
     @Transactional
     public Player updateNickname(long operatorId, long playerId, String nickname)
     {
-        Player current = load(playerId);
+        PlayerEntity entity = loadEntity(playerId);
+        Player current = entity.toDomain();
 
         // SQLite가 밀리초까지만 저장하므로 미리 밀리초로 맞춘다. 그렇지 않으면 수정 응답의 시각과
         // 다음 조회에서 읽은 시각이 소수점 아래에서 달라진다.
@@ -87,12 +88,19 @@ public class PlayerService
         // 이력 항목을 먼저 만든다. 운영자 ID 같은 값이 잘못되었다면 아무것도 저장하기 전에 여기서 실패한다.
         AuditLogEntry entry = new AuditLogEntry(
                 operatorId, playerId, now, FIELD_NICKNAME, current.nickname(), updated.nickname());
-        playerRepository.save(PlayerEntity.from(updated));
+        // 읽어 온 플레이어에 반영해서 저장한다. 읽은 뒤 다른 요청이 먼저 바꿨다면 버전이 달라 여기서 실패한다(409).
+        entity.updateFrom(updated);
+        playerRepository.saveAndFlush(entity);
         auditLogRepository.save(AuditLogEntity.from(entry));
         return updated;
     }
 
     private Player load(long playerId)
+    {
+        return loadEntity(playerId).toDomain();
+    }
+
+    private PlayerEntity loadEntity(long playerId)
     {
         // ID는 1 이상으로만 만들어진다. 0이나 음수는 "없는 대상"이 아니라 잘못된 입력이다.
         if (playerId < 1)
@@ -100,7 +108,6 @@ public class PlayerService
             throw new DomainException(ErrorCode.INVALID_INPUT, "playerId must be 1 or greater");
         }
         return playerRepository.findById(playerId)
-                .map(PlayerEntity::toDomain)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND, "Player not found: id=" + playerId));
     }
 
