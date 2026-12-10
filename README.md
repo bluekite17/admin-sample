@@ -33,7 +33,7 @@ src/main/java/com/example/admin
 의존 방향은 `api -> service -> domain`, `service -> persistence`이고, 로그인한 운영자와 토큰은 `security`를 거칩니다. 도메인 모델은 Spring이나 JPA를 모르고, 입력 검증과 상태 전이 규칙을 스스로 갖습니다.
 
 ## 3. 주요 컴포넌트
-- **도메인 모델:** `Operator`, `Player`, `AuditLogEntry`, `ApprovalRequest`는 불변 record이고 생성할 때 값을 검증합니다. 값을 바꿀 때는 바뀐 새 객체를 돌려줍니다. 승인 요청의 처리 규칙(자기 요청 승인 불가, 처리된 요청 재처리 불가, 취소는 요청자만)도 `ApprovalRequest`가 가집니다.
+- **도메인 모델:** `Operator`, `Player`, `AuditLogEntry`, `ApprovalRequest`는 불변 record이고 생성할 때 값을 검증합니다. 값을 바꿀 때는 바뀐 새 객체를 돌려줍니다. 승인 요청의 처리 규칙(자기 요청 승인 불가, 대기 상태가 아닌 요청은 승인, 거절, 취소 불가, 취소는 요청자만)도 `ApprovalRequest`가 가집니다.
 - **권한 정책:** `PermissionPolicy`가 설정에서 받은 레벨별 `ApiGroup` 표를 검증해 쥐고 있고, 레벨 변경 규칙은 코드로 가집니다. `SecurityConfig`가 경로를 그룹에 연결하고, `ApiGroupAuthorizationManager`가 요청마다 판단합니다.
 - **인증:** `AuthService`가 로그인하고, `TokenStore`가 토큰을 발급하고 확인하며, `BearerTokenAuthenticationFilter`가 요청마다 토큰으로 운영자를 찾습니다.
 - **서비스:** `PlayerService`(검색, 닉네임 수정), `AuditLogService`(이력 조회), `ApprovalService`(승인 요청의 생성, 조회, 승인, 거절, 취소)가 트랜잭션 경계입니다.
@@ -186,6 +186,7 @@ Authorization: Bearer <accessToken>
 ### 변경 이력 조회
 ```http
 GET /api/players/7/audit-logs?page=0&size=20
+Authorization: Bearer <accessToken>
 ```
 ```json
 {
