@@ -232,9 +232,11 @@ class AuthFlowIntegrationTest
         String token = login("viewer01");
         clock.advance(Duration.ofHours(1));
 
+        // 요청 ID는 요청마다 달라야 하는 값이라 비교에서 뺀다. 나머지 본문이 같아야 한다.
         String expired = mockMvc.perform(get("/api/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
-                .andReturn().getResponse().getContentAsString();
-        String noToken = mockMvc.perform(get("/api/me")).andReturn().getResponse().getContentAsString();
+                .andReturn().getResponse().getContentAsString().replaceAll(",\"requestId\":\"[^\"]*\"", "");
+        String noToken = mockMvc.perform(get("/api/me")).andReturn().getResponse().getContentAsString()
+                .replaceAll(",\"requestId\":\"[^\"]*\"", "");
 
         assertThat(expired).isEqualTo(noToken);
     }

@@ -1,5 +1,6 @@
 package com.example.admin.security;
 
+import com.example.admin.web.RequestIds;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +33,12 @@ final class ProblemResponses
         if (extraField != null)
         {
             body.append(",\"").append(extraField).append("\":\"").append(extraValue).append('"');
+        }
+        // 요청 ID는 서버가 만든 UUID라서 문자열로 이어 붙여도 안전하다. 필터를 거치지 않았으면 없다.
+        String requestId = RequestIds.current();
+        if (requestId != null)
+        {
+            body.append(",\"requestId\":\"").append(requestId).append('"');
         }
         body.append('}');
 

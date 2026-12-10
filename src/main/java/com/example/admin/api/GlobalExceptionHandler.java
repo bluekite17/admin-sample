@@ -2,6 +2,7 @@ package com.example.admin.api;
 
 import com.example.admin.domain.exception.DomainException;
 import com.example.admin.domain.exception.ErrorCode;
+import com.example.admin.web.RequestIds;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -40,7 +41,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler
         HttpStatus status = statusOf(e.getErrorCode());
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, e.getMessage());
         problem.setProperty("code", e.getErrorCode().name());
-        return problem;
+        return withRequestId(problem);
     }
 
     /**
@@ -55,7 +56,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.CONFLICT, "The data was changed by another request. Please check the latest state and try again.");
         problem.setProperty("code", ErrorCode.CONFLICT.name());
-        return problem;
+        return withRequestId(problem);
     }
 
     /**
@@ -69,7 +70,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
         problem.setProperty("code", "INTERNAL_ERROR");
-        return problem;
+        return withRequestId(problem);
     }
 
     /** Spring MVC가 만든 오류 응답에도 code를 붙여 모양을 맞춘다. */
@@ -81,10 +82,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler
         // 그래서 부모를 먼저 부른 뒤, 만들어진 응답 본문에 code를 붙인다.
         ResponseEntity<Object> response = super.handleExceptionInternal(ex, body, headers, statusCode, request);
         logRejected(ex, statusCode, request);
-        if (response != null && response.getBody() instanceof ProblemDetail problem
-                && (problem.getProperties() == null || !problem.getProperties().containsKey("code")))
+        if (response != null && response.getBody() instanceof ProblemDetail problem)
         {
-            problem.setProperty("code", codeOf(statusCode));
+            if (problem.getProperties() == null || !problem.getProperties().containsKey("code"))
+            {
+                problem.setProperty("code", codeOf(statusCode));
+            }
+            withRequestId(problem);
         }
         return response;
     }
@@ -110,6 +114,20 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler
             log.warn("Request rejected: status={}, exception={}, request={}",
                     statusCode.value(), ex.getClass().getSimpleName(), target);
         }
+    }
+
+    /**
+     * 오류 응답에 요청 ID를 싣는다. 클라이언트가 "이 요청 ID로 찾아 주세요"라고 알리면 운영자가 같은 ID가 찍힌
+     * 서버 로그에서 원인을 찾을 수 있다. 요청 ID가 없으면(필터를 거치지 않은 경우) 싣지 않는다.
+     */
+    private static ProblemDetail withRequestId(ProblemDetail problem)
+    {
+        String requestId = RequestIds.current();
+        if (requestId != null)
+        {
+            problem.setProperty("requestId", requestId);
+        }
+        return problem;
     }
 
     // switch 식이라 ErrorCode를 추가하고 여기를 빠뜨리면 컴파일 오류가 난다.

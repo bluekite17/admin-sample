@@ -141,13 +141,17 @@ class MeApiIntegrationTest
     @DisplayName("모르는 토큰, 다른 인증 방식, 빈 토큰은 모두 같은 401로 응답한다")
     void invalidCredentialsAreIdentical() throws Exception
     {
-        String noToken = mockMvc.perform(get("/api/me")).andReturn().getResponse().getContentAsString();
+        // 요청 ID는 요청마다 달라야 하는 값이라 비교에서 뺀다. 나머지 본문이 같아야 한다.
+        String noToken = mockMvc.perform(get("/api/me")).andReturn().getResponse().getContentAsString()
+                .replaceAll(",\"requestId\":\"[^\"]*\"", "");
 
         for (String header : new String[] {"Bearer not-a-real-token", "Basic dmlld2VyMDE6cHc=", "Bearer ", "Bearer", "Token abc"})
         {
-            mockMvc.perform(get("/api/me").header(HttpHeaders.AUTHORIZATION, header))
+            String body = mockMvc.perform(get("/api/me").header(HttpHeaders.AUTHORIZATION, header))
                     .andExpect(status().isUnauthorized())
-                    .andExpect(content().string(noToken));
+                    .andReturn().getResponse().getContentAsString()
+                    .replaceAll(",\"requestId\":\"[^\"]*\"", "");
+            assertThat(body).isEqualTo(noToken);
         }
     }
 

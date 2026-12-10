@@ -155,11 +155,17 @@ class AuthApiIntegrationTest
     @DisplayName("없는 계정, 틀린 암호, 비활성 계정은 응답 본문이 모두 같아 구별할 수 없다")
     void failureResponsesAreIdentical() throws Exception
     {
-        String unknown = login("nobody", PASSWORD).getResponse().getContentAsString();
-        String wrongPassword = login("viewer01", "wrong-password").getResponse().getContentAsString();
-        String disabled = login("disabled01", PASSWORD).getResponse().getContentAsString();
+        // 요청 ID는 요청마다 달라야 하는 값이라 비교에서 뺀다. 나머지 본문이 같아야 한다.
+        String unknown = withoutRequestId(login("nobody", PASSWORD).getResponse().getContentAsString());
+        String wrongPassword = withoutRequestId(login("viewer01", "wrong-password").getResponse().getContentAsString());
+        String disabled = withoutRequestId(login("disabled01", PASSWORD).getResponse().getContentAsString());
 
         assertThat(unknown).isEqualTo(wrongPassword).isEqualTo(disabled);
+    }
+
+    private static String withoutRequestId(String body)
+    {
+        return body.replaceAll(",\"requestId\":\"[^\"]*\"", "");
     }
 
     @Test
